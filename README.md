@@ -28,6 +28,9 @@ It should "just work" with mods that add other blueprintable tiles, such as Spac
 
 ## Development
 
+Automated in-game tests live in `tests/`; see `tests/README.md` for how to run
+them (`npm install && npm test`).
+
 I use the Factorio Modding Tool Kit extension for VSCode, with a custom mod
 directory. On windows, link this repo into your mod directory with a symbolic
 link (a shortcut won't work):

@@ -16,13 +16,21 @@ ORIGINAL_DIR=$(pwd)
 echo $BUILDDIR
 
 rm -Rf $BUILDDIR
-cp -R . $BUILDDIR
+# Copy without the test harness's dependencies and data dir (the latter
+# contains a symlink back to this repo).
+mkdir -p $BUILDDIR
+tar --exclude=./node_modules --exclude=./.factorio-test-data -cf - . | tar -xf - -C $BUILDDIR
 
 rm -f $BUILDDIR/*.zip
 rm -Rf $BUILDDIR/.git*
 rm -Rf $BUILDDIR/.github
 rm -Rf $BUILDDIR/.vscode
 rm -Rf $BUILDDIR/bin
+# Test harness (see tests/README.md)
+rm -Rf $BUILDDIR/tests
+rm -Rf $BUILDDIR/node_modules
+rm -Rf $BUILDDIR/.factorio-test-data
+rm -f $BUILDDIR/package.json $BUILDDIR/package-lock.json $BUILDDIR/factorio-test.json
 
 cd /tmp
 zip -r $MODNAME.zip $MODNAME

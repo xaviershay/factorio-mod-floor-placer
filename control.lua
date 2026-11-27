@@ -522,28 +522,53 @@ function process_selected_area_with_this_mod(event, selected)
     return
   end
 
+  pave_area{
+    surface = event.surface,
+    force = player.force,
+    player = player,
+    area = area,
+    tile_name = tile_name,
+  }
+end
+
+-- Entry point for placing tile ghosts over an area, independent of the
+-- selection tool so it can be driven directly (e.g. by tests).
+--
+-- args: {surface, force, player, area, tile_name}
+-- Small areas are processed immediately; larger ones are queued and processed
+-- over subsequent ticks, limited by the player's max tiles per tick setting.
+function pave_area(args)
+  local area = args.area
   local total_tiles = calculate_total_tiles(area)
-  local max_tiles_per_tick = get_max_tiles_per_tick(player)
-  
+  local max_tiles_per_tick = get_max_tiles_per_tick(args.player)
+
   if total_tiles <= max_tiles_per_tick then
     -- Fast path: Process immediately for small areas
     for x=math.floor(area.left_top.x),math.ceil(area.right_bottom.x)-1 do
       for y=math.floor(area.left_top.y),math.ceil(area.right_bottom.y)-1 do
-        process_tile_placement(x, y, tile_name, player.surface, player.force, player)
+        process_tile_placement(x, y, args.tile_name, args.surface, args.force, args.player)
       end
     end
   else
     -- Queue path: Create job and enqueue for rate-limited processing
     local job = {
       area = area,
-      tile_name = tile_name,
-      surface = player.surface,
-      force = player.force,
-      player = player,
+      tile_name = args.tile_name,
+      surface = args.surface,
+      force = args.force,
+      player = args.player,
       offset = 0
     }
-    
+
     table.insert(storage.placement_queue, job)
     register_tick_handler()
   end
+end
+
+if script.active_mods["factorio-test"] then
+  require("__factorio-test__/init")({
+    "tests/placement",
+    "tests/queue",
+    "tests/gui",
+  }, { load_luassert = true })
 end
