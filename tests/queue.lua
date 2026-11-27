@@ -126,3 +126,72 @@ describe("save and load", function()
     end)
   end)
 end)
+
+describe("invalid jobs", function()
+  before_each(h.reset_mod_state)
+
+  local function limit_tiles_per_tick(value)
+    local player_settings = settings.get_player_settings(h.player())
+    local original = player_settings["floor-placer-max-tiles-per-tick"].value
+    player_settings["floor-placer-max-tiles-per-tick"] = { value = value }
+    after_test(function()
+      player_settings["floor-placer-max-tiles-per-tick"] = { value = original }
+    end)
+  end
+
+  test("a job on a deleted surface is dropped, and later jobs still run", function()
+    limit_tiles_per_tick(10)
+    local doomed = h.create_surface("grass-1", nil, { keep = true })
+    local surface = h.create_surface("grass-1")
+
+    h.pave(doomed, h.area(0, 0, 5, 5), "concrete")
+    h.pave(surface, h.area(0, 0, 5, 5), "concrete")
+    game.delete_surface(doomed)
+
+    after_ticks(10, function()
+      assert.are_equal(25, h.ghost_count(surface, h.area(0, 0, 5, 5)))
+      assert.are_equal(0, #storage.placement_queue)
+    end)
+  end)
+
+  test("a job for a merged force is dropped, and later jobs still run", function()
+    limit_tiles_per_tick(10)
+    local doomed = game.create_force("floor-placer-test-force")
+    local surface = h.create_surface("grass-1")
+    local player = h.player()
+
+    pave_area({
+      surface = surface,
+      force = doomed,
+      player = player,
+      area = h.area(0, 0, 5, 5),
+      tile_name = "concrete",
+    })
+    h.pave(surface, h.area(10, 0, 15, 5), "concrete")
+    game.merge_forces(doomed, player.force)
+
+    after_ticks(10, function()
+      assert.are_equal(25, h.ghost_count(surface, h.area(10, 0, 15, 5)))
+      assert.are_equal(0, #storage.placement_queue)
+    end)
+  end)
+
+  test("a job whose player has left still runs", function()
+    limit_tiles_per_tick(10)
+    local surface = h.create_surface("grass-1")
+
+    h.pave(surface, h.area(0, 0, 5, 5), "concrete")
+
+    -- The test player can't be removed from the game, so stand in for a
+    -- player who has left with another invalid Lua object.
+    local stand_in = surface.create_entity({ name = "wooden-chest", position = { 20, 20 } })
+    stand_in.destroy()
+    storage.placement_queue[1].player = stand_in
+
+    after_ticks(10, function()
+      -- Uses the setting's default (100 per tick), so this finishes quickly.
+      assert.are_equal(25, h.ghost_count(surface, h.area(0, 0, 5, 5)))
+      assert.are_equal(0, #storage.placement_queue)
+    end)
+  end)
+end)

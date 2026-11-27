@@ -3,6 +3,9 @@ local prefix = "floor_item_picker_button_"
 -- Helper function to get the max tiles per tick setting for a player
 -- This is a runtime-per-user setting, so each player can have their own value
 function get_max_tiles_per_tick(player)
+  if not (player and player.valid) then
+    return prototypes.mod_setting["floor-placer-max-tiles-per-tick"].default_value
+  end
   return settings.get_player_settings(player)["floor-placer-max-tiles-per-tick"].value
 end
 
@@ -445,6 +448,22 @@ function process_placement_queue(event)
   
   -- Get the first (oldest) job from the queue
   local job = storage.placement_queue[1]
+
+  -- The surface or force may have gone away since the job was queued (surface
+  -- deleted, forces merged). There's nowhere left to place it, so drop it.
+  if not (job.surface.valid and job.force.valid) then
+    table.remove(storage.placement_queue, 1)
+    if #storage.placement_queue == 0 then
+      deregister_tick_handler()
+    end
+    return
+  end
+
+  -- The player may have left the game; ghosts are still placed, just not
+  -- attributed to them.
+  if job.player and not job.player.valid then
+    job.player = nil
+  end
   
   -- Get the player's setting value
   local max_tiles_per_tick = get_max_tiles_per_tick(job.player)
