@@ -155,3 +155,52 @@ describe("underlay", function()
     end)
   end)
 end)
+
+describe("on a space platform", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.set_recipes({ ["space-platform-foundation"] = true })
+  end)
+
+  test("places platform foundation on empty space", function()
+    local surface = h.create_platform_surface("empty-space")
+
+    h.pave(surface, h.area(32, 32, 34, 33), "space-platform-foundation")
+
+    assert.are_same({
+      { x = 32, y = 32, name = "space-platform-foundation" },
+      { x = 33, y = 32, name = "space-platform-foundation" },
+    }, h.ghosts(surface, h.area(32, 32, 34, 33)))
+  end)
+
+  test.each({
+    { tile = "concrete" },
+    { tile = "refined-concrete" },
+    { tile = "stone-path" },
+  })("does not place $tile on platform foundation", function(c)
+    local surface = h.create_platform_surface("space-platform-foundation")
+
+    h.pave(surface, h.area(32, 32, 34, 33), c.tile)
+
+    assert.are_same({}, h.ghosts(surface, h.area(32, 32, 34, 33)))
+  end)
+
+  test("does not place concrete on empty space, even with an underlay", function()
+    local surface = h.create_platform_surface("empty-space")
+
+    h.pave(surface, h.area(32, 32, 34, 33), "concrete", { underlay = true })
+
+    assert.are_same({}, h.ghosts(surface, h.area(32, 32, 34, 33)))
+  end)
+
+  test("does not place concrete on a platform foundation ghost", function()
+    local surface = h.create_platform_surface("empty-space")
+    h.place_ghost(surface, { 32, 32 }, "space-platform-foundation")
+
+    h.pave(surface, h.area(32, 32, 33, 33), "concrete")
+
+    assert.are_same({
+      { x = 32, y = 32, name = "space-platform-foundation" },
+    }, h.ghosts(surface, h.area(32, 32, 33, 33)))
+  end)
+end)

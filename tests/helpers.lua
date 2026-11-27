@@ -33,6 +33,29 @@ function helpers.create_surface(fill, area)
   return surface
 end
 
+-- Creates a real space platform and returns its surface, with every tile in
+-- `area` set to `fill` (default "empty-space"). Destroyed after the test.
+function helpers.create_platform_surface(fill, area)
+  surface_counter = surface_counter + 1
+  area = area or { left_top = { x = 32, y = 32 }, right_bottom = { x = 40, y = 40 } }
+  local platform = helpers.player().force.create_space_platform({
+    name = "floor-placer-test-" .. surface_counter,
+    planet = "nauvis",
+    starter_pack = "space-platform-starter-pack",
+  })
+  platform.apply_starter_pack()
+  local surface = platform.surface
+  surface.request_to_generate_chunks({ 36, 36 }, 1)
+  surface.force_generate_chunk_requests()
+  helpers.set_tiles(surface, fill or "empty-space", area)
+  after_test(function()
+    if platform.valid then
+      platform.destroy()
+    end
+  end)
+  return surface
+end
+
 -- Sets every tile in `area` to `tile_name`, without the engine's transition
 -- correction (so a water strip next to grass stays exactly where we put it).
 function helpers.set_tiles(surface, tile_name, area)
