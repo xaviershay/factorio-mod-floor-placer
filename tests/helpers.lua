@@ -143,7 +143,7 @@ end
 -- Resets mod state touched by tests so each starts clean.
 function helpers.reset_mod_state()
   local player = helpers.player()
-  if storage.active then
+  if get_player_state(player).active then
     toggle_off(player)
   end
   clear_placement_queue()

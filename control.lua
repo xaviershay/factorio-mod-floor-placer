@@ -15,15 +15,55 @@ function log_error(msg)
   game.print(log_prefix .. msg)
 end
 
--- Phase 2: Initialize storage variables for placement queue
+-- Per-player state, keyed by player index:
+--   active: whether the picker is open and the tool in use
+--   selected: name of the selected tile item
+--   gui_location: where the picker window was last dragged to
+function get_player_state(player)
+  storage.players = storage.players or {}
+  local state = storage.players[player.index]
+  if not state then
+    state = {active = false}
+    storage.players[player.index] = state
+  end
+  return state
+end
+
+-- Versions before 0.5.0 kept this state at the top level of storage, shared
+-- by every player. Each player starts from the old shared selection and
+-- window position; only players with the picker actually open are active.
+function migrate_player_state()
+  storage.players = storage.players or {}
+  if storage.active == nil and storage.selected == nil and storage.gui_location == nil then
+    return
+  end
+  for _, player in pairs(game.players) do
+    local state = get_player_state(player)
+    state.selected = state.selected or storage.selected
+    state.gui_location = state.gui_location or storage.gui_location
+    state.active = player.gui.screen.floor_item_picker_frame ~= nil
+  end
+  storage.active = nil
+  storage.selected = nil
+  storage.gui_location = nil
+end
+
 script.on_init(function()
   storage.placement_queue = storage.placement_queue or {}
   storage.tick_handler_registered = storage.tick_handler_registered or false
+  storage.players = {}
 end)
 
 script.on_configuration_changed(function()
   storage.placement_queue = storage.placement_queue or {}
   storage.tick_handler_registered = storage.tick_handler_registered or false
+  migrate_player_state()
+end)
+
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.players then
+    storage.players[event.player_index] = nil
+  end
 end)
 
 -- Event handlers aren't saved with the game, so a queue that was still being
@@ -46,7 +86,7 @@ script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
       toggle_off(player)
     end
   else
-    if storage.active then
+    if get_player_state(player).active then
       toggle_off(player)
     end
   end
@@ -54,12 +94,15 @@ end)
 
 function handle_selected_area(event, underlay)
     if event.item == 'floor-selection-tool' then
-      if not storage.active then
+      local player = game.get_player(event.player_index)
+      if not player then return end
+      local state = get_player_state(player)
+      if not state.active then
         log_error("Selected area but GUI was not toggled on")
         return
       end
 
-      local selected = storage.selected
+      local selected = state.selected
       if not selected then
         log_error("No item selected")
       end
@@ -95,7 +138,7 @@ script.on_event("floor-selection-tool-next-tile", function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end
   
-  if storage.active then
+  if get_player_state(player).active then
     cycle_tile(player, 1)
   end
 end)
@@ -104,16 +147,16 @@ script.on_event("floor-selection-tool-previous-tile", function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end
   
-  if storage.active then
+  if get_player_state(player).active then
     cycle_tile(player, -1)
   end
 end)
 
 function handle_on_lua_shortcut(event)
   if event.prototype_name == "floor-shortcut" then
-    local data = storage
     local player = game.get_player(event.player_index)
     if not player then log_error("player nil"); return end
+    local data = get_player_state(player)
 
     if not data.active then
       data.active = true
@@ -134,7 +177,7 @@ function handle_on_lua_shortcut(event)
 end
 
 function toggle_off(player)
-  storage.active = false
+  get_player_state(player).active = false
   hide_gui(player)
   -- Clear the selection cursor
   -- This check _should_ be redundant, stack should always be present when GUI is
@@ -174,7 +217,7 @@ script.on_event(defines.events.on_gui_location_changed, function(event)
     local element = event.element
     
     if element.name == "floor_item_picker_frame" then
-      storage.gui_location = element.location
+      get_player_state(game.get_player(event.player_index)).gui_location = element.location
     end
 end)
 
@@ -207,7 +250,7 @@ function get_available_tile_items()
 end
 
 function update_gui_selection(player, selected_item)
-  storage.selected = selected_item
+  get_player_state(player).selected = selected_item
   
   local frame = player.gui.screen.floor_item_picker_frame
   if frame and frame.valid then
@@ -238,7 +281,7 @@ function cycle_tile(player, direction)
   -- Find the current selected tile index
   local current_index = nil
   for i, item_name in ipairs(tile_list) do
-    if item_name == storage.selected then
+    if item_name == get_player_state(player).selected then
       current_index = i
       break
     end
@@ -264,7 +307,8 @@ end
 function show_gui(player)
   local tile_list, items = get_available_tile_items()
 
-  local old_selected = storage.selected
+  local state = get_player_state(player)
+  local old_selected = state.selected
   local new_selected = nil
 
   for _, name in ipairs(tile_list) do
@@ -280,11 +324,11 @@ function show_gui(player)
 
   if not new_selected then
     log_error("No available items to place paths")
-    storage.selected = nil
+    state.selected = nil
     return false
   end
   
-  storage.selected = new_selected
+  state.selected = new_selected
   -- Store the list for easy reference when processing button clicks
   storage.tile_items = items
 
@@ -293,7 +337,7 @@ function show_gui(player)
       name = "floor_item_picker_frame",
       direction = "vertical",
   }
-  local location = storage.gui_location
+  local location = state.gui_location
   if location then
     frame.location = location
   end

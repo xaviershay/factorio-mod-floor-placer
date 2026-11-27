@@ -9,6 +9,7 @@ Version: 0.5.0
     - Existing ghosts are no longer removed when the new tile can't be placed there.
     - Placing a large area no longer stops if the game is saved and loaded part way through, which also stopped any later large areas from being placed.
     - Fixed a crash when a surface was deleted, forces were merged or a player left while a large area was being placed.
+    - Multiplayer: each player now has their own picker state, selected tile and window position. Previously these were shared, so players could open, close and change the picker for each other.
 ---------------------------------------------------------------------------------------------------
 Version: 0.4.2
 Date: 2026-07-21

@@ -5,6 +5,10 @@ local function toggle()
   handle_on_lua_shortcut({ prototype_name = "floor-shortcut", player_index = h.player().index })
 end
 
+local function state()
+  return get_player_state(h.player())
+end
+
 local function frame()
   return h.player().gui.screen.floor_item_picker_frame
 end
@@ -24,7 +28,7 @@ describe("shortcut", function()
   test("toggling on opens the picker and gives the selection tool", function()
     toggle()
 
-    assert.is_true(storage.active)
+    assert.is_true(state().active)
     assert.is_not_nil(frame())
     assert.is_true(holding_tool())
   end)
@@ -33,7 +37,7 @@ describe("shortcut", function()
     toggle()
     toggle()
 
-    assert.is_false(storage.active)
+    assert.is_false(state().active)
     assert.is_nil(frame())
     assert.is_false(holding_tool())
   end)
@@ -45,7 +49,7 @@ describe("shortcut", function()
 
     -- on_player_cursor_stack_changed is raised by the engine.
     after_ticks(1, function()
-      assert.is_false(storage.active)
+      assert.is_false(state().active)
       assert.is_nil(frame())
     end)
   end)
@@ -64,7 +68,7 @@ describe("shortcut", function()
 
     toggle()
 
-    assert.are_equal("landfill", storage.selected)
+    assert.are_equal("landfill", state().selected)
     local button = frame().inner_frame.tile_selector["floor_item_picker_button_landfill"]
     assert.are_equal("slot_sized_button_pressed", button.style.name)
   end)
@@ -83,14 +87,14 @@ describe("cycling tiles", function()
     update_gui_selection(h.player(), tile_list[1])
 
     cycle_tile(h.player(), 1)
-    assert.are_equal(tile_list[2], storage.selected)
+    assert.are_equal(tile_list[2], state().selected)
 
     cycle_tile(h.player(), -1)
     cycle_tile(h.player(), -1)
-    assert.are_equal(tile_list[#tile_list], storage.selected)
+    assert.are_equal(tile_list[#tile_list], state().selected)
 
     cycle_tile(h.player(), 1)
-    assert.are_equal(tile_list[1], storage.selected)
+    assert.are_equal(tile_list[1], state().selected)
   end)
 
   test("cycling updates which button is highlighted", function()
@@ -105,5 +109,100 @@ describe("cycling tiles", function()
       selector["floor_item_picker_button_" .. tile_list[1]].style.name)
     assert.are_equal("slot_sized_button_pressed",
       selector["floor_item_picker_button_" .. tile_list[2]].style.name)
+  end)
+end)
+
+-- A script can't add a second player to the game, so these check that state
+-- is stored per player, standing in for another player with an unused index.
+describe("per-player state", function()
+  local OTHER = 999
+
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+  end)
+  after_each(function()
+    h.reset_mod_state()
+    storage.players[OTHER] = nil
+  end)
+
+  test("toggling only affects the player who toggled", function()
+    storage.players[OTHER] = { active = true, selected = "landfill" }
+
+    toggle()
+
+    assert.is_true(state().active)
+    assert.is_not_nil(frame())
+    assert.are_same({ active = true, selected = "landfill" }, storage.players[OTHER])
+  end)
+
+  test("another player having the tool open doesn't stop this player opening it", function()
+    storage.players[OTHER] = { active = true }
+
+    toggle()
+
+    assert.is_not_nil(frame())
+    assert.is_true(holding_tool())
+  end)
+
+  test("selecting a tile only affects the player who selected it", function()
+    storage.players[OTHER] = { active = true, selected = "landfill" }
+    toggle()
+
+    update_gui_selection(h.player(), "concrete")
+    cycle_tile(h.player(), 1)
+
+    assert.are_equal("landfill", storage.players[OTHER].selected)
+  end)
+
+  test("no shared state is kept at the top level of storage", function()
+    toggle()
+    update_gui_selection(h.player(), "concrete")
+
+    assert.is_nil(storage.active)
+    assert.is_nil(storage.selected)
+    assert.is_nil(storage.gui_location)
+  end)
+end)
+
+describe("migrating shared state from older versions", function()
+  local saved
+
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    saved = storage.players
+  end)
+  after_each(function()
+    storage.players = saved
+    storage.active, storage.selected, storage.gui_location = nil, nil, nil
+  end)
+
+  test("gives every player the old selection and window position", function()
+    storage.players = nil
+    storage.active = true
+    storage.selected = "landfill"
+    storage.gui_location = { x = 10, y = 20 }
+
+    migrate_player_state()
+
+    local migrated = storage.players[h.player().index]
+    assert.are_equal("landfill", migrated.selected)
+    assert.are_same({ x = 10, y = 20 }, migrated.gui_location)
+    -- The picker isn't open for this player, so it isn't active.
+    assert.is_false(migrated.active)
+    assert.is_nil(storage.active)
+    assert.is_nil(storage.selected)
+    assert.is_nil(storage.gui_location)
+  end)
+
+  test("keeps the picker active for a player who has it open", function()
+    toggle()
+    storage.players = nil
+    storage.active = true
+
+    migrate_player_state()
+
+    assert.is_true(storage.players[h.player().index].active)
   end)
 end)
