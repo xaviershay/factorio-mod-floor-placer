@@ -6,6 +6,7 @@ Version: 0.5.0
     - Requires Factorio 2.1.
   Bugfixes:
     - Only place ghosts that could be placed by hand, using the game's own placement rules. Fixes space platform foundation being placed on planets, and foundation on Aquilo's ocean, where robots could never build them.
+    - Existing ghosts are no longer removed when the new tile can't be placed there.
 ---------------------------------------------------------------------------------------------------
 Version: 0.4.2
 Date: 2026-07-21

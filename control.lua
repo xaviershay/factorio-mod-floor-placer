@@ -590,22 +590,29 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
     return
   end
 
-  local existing = tile.get_tile_ghosts(force)
-
-  for _, entity in pairs(existing) do
+  -- Existing tile ghosts here that placing this tile would replace. A floor
+  -- keeps any foundation ghost (e.g. landfill) beneath it, since the floor
+  -- may only be placeable because of it. Collected now, before any underlay
+  -- ghost is added below.
+  local replaced = {}
+  for _, entity in pairs(tile.get_tile_ghosts(force)) do
     if entity.ghost_type == "tile" then
-      if not placing_tile_prototype.is_foundation and prototypes.tile[entity.ghost_name].is_foundation then
-        -- Keep foundation ghosts (e.g. landfill) when placing a floor: the
-        -- floor may only be placeable because of the foundation underneath.
-      else
-        -- This tile doesn't pair with what we're placing, destroy it so we can replace it.
-        entity.destroy()
+      if entity.ghost_name == tile_name then
+        -- Already planned, nothing to do.
+        return
+      end
+      if placing_tile_prototype.is_foundation or not prototypes.tile[entity.ghost_name].is_foundation then
+        table.insert(replaced, entity)
       end
     end
   end
 
-  -- If the tile is already the tile we're trying to place, nothing to do!
+  -- If the tile is already the tile we're trying to place, nothing to place,
+  -- but other plans for it are cancelled.
   if tile.name == tile_name then
+    for _, entity in pairs(replaced) do
+      entity.destroy()
+    end
     return
   end
 
@@ -628,6 +635,11 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
   end
 
   if can_place then
+    -- Only now that the new ghost is going in: existing ghosts are kept if
+    -- the new tile can't be placed.
+    for _, entity in pairs(replaced) do
+      entity.destroy()
+    end
     surface.create_entity {
       name = "tile-ghost",
       inner_name = tile_name,

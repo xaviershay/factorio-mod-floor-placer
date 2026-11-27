@@ -179,3 +179,44 @@ describe("placing landfill", function()
     }, h.ghosts(surface, h.area(0, 0, 2, 1)))
   end)
 end)
+
+describe("existing ghosts", function()
+  before_each(h.reset_mod_state)
+
+  test("are kept when the new tile can't be placed", function()
+    local surface = h.create_surface("grass-1")
+    h.place_ghost(surface, { 0, 0 }, "concrete")
+
+    -- Landfill can't go on grass.
+    h.pave(surface, h.area(0, 0, 1, 1), "landfill")
+
+    assert.are_same({ { x = 0, y = 0, name = "concrete" } }, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+
+  test("floor and landfill ghosts are kept when the new tile can't be placed", function()
+    local surface = h.create_surface("water")
+    h.place_ghost(surface, { 0, 0 }, "landfill")
+    h.place_ghost(surface, { 0, 0 }, "concrete")
+
+    -- Artificial yumako soil can only go on wetland.
+    h.pave(surface, h.area(0, 0, 1, 1), "artificial-yumako-soil")
+
+    assert.are_same({
+      { x = 0, y = 0, name = "concrete" },
+      { x = 0, y = 0, name = "landfill" },
+    }, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+
+  test("are replaced when the new tile can be placed", function()
+    local surface = h.create_surface("water")
+    h.place_ghost(surface, { 0, 0 }, "landfill")
+    h.place_ghost(surface, { 0, 0 }, "concrete")
+
+    h.pave(surface, h.area(0, 0, 1, 1), "refined-concrete")
+
+    assert.are_same({
+      { x = 0, y = 0, name = "landfill" },
+      { x = 0, y = 0, name = "refined-concrete" },
+    }, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+end)
