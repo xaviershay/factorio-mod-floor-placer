@@ -6,6 +6,9 @@ floorSelectionTool.name = "floor-selection-tool"
 -- floorSelectionTool.icon_size = 32
 -- floorSelectionTool.icon_mipmaps = 0
 floorSelectionTool.select.mode = {"any-tile"}
+-- Alt-select (shift-drag) also places underlays such as landfill.
+floorSelectionTool.alt_select.mode = {"any-tile"}
+floorSelectionTool.alt_select.border_color = {r = 0.3, g = 0.6, b = 0.9}
 floorSelectionTool.flags = {"only-in-cursor", "spawnable", "not-stackable"}
 floorSelectionTool.subgroup = "tool"
 floorSelectionTool.order = "c[automated-construction]-d[floor-selection-tool]"

@@ -39,7 +39,7 @@ script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
   end
 end)
 
-script.on_event({defines.events.on_player_selected_area}, function(event)
+function handle_selected_area(event, underlay)
     if event.item == 'floor-selection-tool' then
       if not storage.active then
         log_error("Selected area but GUI was not toggled on")
@@ -50,8 +50,18 @@ script.on_event({defines.events.on_player_selected_area}, function(event)
       if not selected then
         log_error("No item selected")
       end
-      process_selected_area_with_this_mod(event, selected)
+      process_selected_area_with_this_mod(event, selected, underlay)
     end
+end
+
+script.on_event(defines.events.on_player_selected_area, function(event)
+  handle_selected_area(event, false)
+end)
+
+-- Alt-select (shift-drag) also places an underlay (landfill, ice platform,
+-- ...) wherever the selected floor can't be placed directly.
+script.on_event(defines.events.on_player_alt_selected_area, function(event)
+  handle_selected_area(event, true)
 end)
 
 script.on_event({defines.events.on_lua_shortcut}, function(event)
@@ -434,7 +444,7 @@ function process_placement_queue(event)
   
   -- Process each tile
   for _, coord in ipairs(coords) do
-    process_tile_placement(coord.x, coord.y, job.tile_name, job.surface, job.force, job.player)
+    process_tile_placement(coord.x, coord.y, job.tile_name, job.surface, job.force, job.player, job.underlay_options)
   end
   
   -- Update the job's offset
@@ -453,9 +463,119 @@ function process_placement_queue(event)
   end
 end
 
+-- Item name -> list of names of recipes producing it. Prototypes can't change
+-- while the game is running, so this is built once per load.
+local item_recipes
+
+function get_item_recipes()
+  if not item_recipes then
+    item_recipes = {}
+    for recipe_name, recipe in pairs(prototypes.recipe) do
+      for _, product in pairs(recipe.products) do
+        if product.type == "item" then
+          item_recipes[product.name] = item_recipes[product.name] or {}
+          table.insert(item_recipes[product.name], recipe_name)
+        end
+      end
+    end
+  end
+  return item_recipes
+end
+
+-- Whether `force` can currently make `item_name`: some recipe producing it is
+-- enabled. Items no recipe produces are assumed obtainable some other way.
+function is_item_available(item_name, force)
+  local recipes = get_item_recipes()[item_name]
+  if not recipes then
+    return true
+  end
+  for _, recipe_name in pairs(recipes) do
+    local recipe = force.recipes[recipe_name]
+    if recipe and recipe.enabled then
+      return true
+    end
+  end
+  return false
+end
+
+-- Items that place a foundation tile (landfill, ice platform, foundation,
+-- ...), most specific first: an item restricted to fewer tiles is assumed to
+-- be the cheap, purpose-built option (landfill before foundation). Ties
+-- break by name so the choice is deterministic.
+local underlay_candidates
+
+function get_underlay_candidates()
+  if not underlay_candidates then
+    underlay_candidates = {}
+    for item_name, item in pairs(prototypes.item) do
+      local result = item.place_as_tile_result
+      if result and result.result.is_foundation then
+        local condition = result.tile_condition
+        table.insert(underlay_candidates, {
+          item = item_name,
+          tile = result.result.name,
+          specificity = (condition and #condition > 0) and #condition or math.huge,
+        })
+      end
+    end
+    table.sort(underlay_candidates, function(a, b)
+      if a.specificity ~= b.specificity then
+        return a.specificity < b.specificity
+      end
+      return a.item < b.item
+    end)
+  end
+  return underlay_candidates
+end
+
+function can_place_tile_ghost(surface, position, tile_name, force)
+  return surface.can_place_entity {
+    name = "tile-ghost",
+    inner_name = tile_name,
+    position = position,
+    force = force,
+    build_check_type = defines.build_check_type.manual_ghost,
+  }
+end
+
+-- Tries each available underlay at `position` until one makes `tile_name`
+-- placeable on top of it, leaving that underlay's ghost in place. Returns
+-- the underlay tile name, or nil (leaving nothing behind) if none works.
+--
+-- The engine's check counts ghosts already at the position, so placing the
+-- underlay ghost first and then asking whether the floor fits on it gives
+-- the authoritative answer, rather than reimplementing the rules.
+function place_underlay(surface, position, tile_name, force, player, only)
+  for _, candidate in ipairs(get_underlay_candidates()) do
+    if (not only or candidate.tile == only)
+        and is_item_available(candidate.item, force)
+        and can_place_tile_ghost(surface, position, candidate.tile, force) then
+      local ghost = surface.create_entity {
+        name = "tile-ghost",
+        inner_name = candidate.tile,
+        position = position,
+        force = force,
+        player = player,
+      }
+      if ghost then
+        if can_place_tile_ghost(surface, position, tile_name, force) then
+          return candidate.tile
+        end
+        ghost.destroy()
+      end
+    end
+  end
+  return nil
+end
+
 -- Process placement of a single tile at coordinates (x, y)
 -- Extracted from the double-loop in process_selected_area_with_this_mod
-function process_tile_placement(x, y, tile_name, surface, force, player)
+--
+-- underlay_options, if given, is {cache = {}}: also place an underlay where
+-- the tile can't go directly. The cache maps existing tile name -> chosen
+-- underlay tile name (or false for none), since the answer depends only on
+-- the tile name and the search is relatively expensive.
+function process_tile_placement(x, y, tile_name, surface, force, player, underlay_options)
   local tile = surface.get_tile(x, y)
 
   -- From satellite view it is possible to select a tile from a chunk that
@@ -493,13 +613,19 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
   -- every placement rule (item tile conditions, collision layers, Aquilo's
   -- meltable ice, space platforms, ...) including any foundation ghost
   -- already at this position.
-  local can_place = surface.can_place_entity {
-    name = "tile-ghost",
-    inner_name = tile_name,
-    position = {x, y},
-    force = force,
-    build_check_type = defines.build_check_type.manual_ghost,
-  }
+  local can_place = can_place_tile_ghost(surface, {x, y}, tile_name, force)
+
+  if not can_place and underlay_options then
+    local cache = underlay_options.cache
+    local cached = cache[tile.name]
+    if cached ~= false then
+      local underlay = place_underlay(surface, {x, y}, tile_name, force, player, cached)
+      if cached == nil then
+        cache[tile.name] = underlay or false
+      end
+      can_place = underlay ~= nil
+    end
+  end
 
   if can_place then
     surface.create_entity {
@@ -512,7 +638,7 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
   end
 end
 
-function process_selected_area_with_this_mod(event, selected)
+function process_selected_area_with_this_mod(event, selected, underlay)
   local player = game.get_player(event.player_index)
   if not player then return end
 
@@ -530,25 +656,28 @@ function process_selected_area_with_this_mod(event, selected)
     player = player,
     area = area,
     tile_name = tile_name,
+    underlay = underlay,
   }
 end
 
 -- Entry point for placing tile ghosts over an area, independent of the
 -- selection tool so it can be driven directly (e.g. by tests).
 --
--- args: {surface, force, player, area, tile_name}
+-- args: {surface, force, player, area, tile_name, underlay}
+-- underlay: also place an underlay (landfill, ...) where needed.
 -- Small areas are processed immediately; larger ones are queued and processed
 -- over subsequent ticks, limited by the player's max tiles per tick setting.
 function pave_area(args)
   local area = args.area
   local total_tiles = calculate_total_tiles(area)
   local max_tiles_per_tick = get_max_tiles_per_tick(args.player)
+  local underlay_options = args.underlay and {cache = {}} or nil
 
   if total_tiles <= max_tiles_per_tick then
     -- Fast path: Process immediately for small areas
     for x=math.floor(area.left_top.x),math.ceil(area.right_bottom.x)-1 do
       for y=math.floor(area.left_top.y),math.ceil(area.right_bottom.y)-1 do
-        process_tile_placement(x, y, args.tile_name, args.surface, args.force, args.player)
+        process_tile_placement(x, y, args.tile_name, args.surface, args.force, args.player, underlay_options)
       end
     end
   else
@@ -559,6 +688,7 @@ function pave_area(args)
       surface = args.surface,
       force = args.force,
       player = args.player,
+      underlay_options = underlay_options,
       offset = 0
     }
 

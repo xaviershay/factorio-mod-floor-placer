@@ -1,5 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.5.0
+  Features:
+    - Shift-drag to also place an underlay (landfill, ice platform, foundation, ...) where the chosen floor can't be placed directly, e.g. concrete on Aquilo's ocean.
   Changes:
     - Requires Factorio 2.1.
   Bugfixes:

@@ -55,7 +55,8 @@ function helpers.player()
 end
 
 -- Runs pave_area as the test player would from the selection tool.
-function helpers.pave(surface, area, tile_name)
+-- opts.underlay = true is the alt-select (shift-drag) behaviour.
+function helpers.pave(surface, area, tile_name, opts)
   local player = helpers.player()
   pave_area({
     surface = surface,
@@ -63,7 +64,20 @@ function helpers.pave(surface, area, tile_name)
     player = player,
     area = area,
     tile_name = tile_name,
+    underlay = opts and opts.underlay or false,
   })
+end
+
+-- Sets whether each named recipe is enabled for the test player's force,
+-- restoring the previous state after the test. `recipes` maps name -> bool.
+function helpers.set_recipes(recipes)
+  local force = helpers.player().force
+  for name, enabled in pairs(recipes) do
+    local recipe = force.recipes[name]
+    local original = recipe.enabled
+    recipe.enabled = enabled
+    after_test(function() recipe.enabled = original end)
+  end
 end
 
 -- Tile ghosts in `area`, as a list of { x, y, name } sorted by position then
