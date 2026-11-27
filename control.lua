@@ -470,23 +470,13 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
     return
   end
 
-  -- TODO: Test this on non-Nauvis planets
-  -- Non-foundation tiles must be placed on ground or foundation ghosts
-  -- Foundation tiles must be placed on water
-  local can_place = not placing_tile_prototype.is_foundation and tile.collides_with("ground_tile") or
-                      (placing_tile_prototype.is_foundation and tile.collides_with("water_tile"))
-
   local existing = tile.get_tile_ghosts(force)
 
   for _, entity in pairs(existing) do
     if entity.ghost_type == "tile" then
       if not placing_tile_prototype.is_foundation and prototypes.tile[entity.ghost_name].is_foundation then
-        -- We're trying to place a ground tile on water, which normally
-        -- isn't allowed, but there is a landfill ghost waiting to be placed
-        -- so we can layer on top of it.
-        --
-        -- A possible future feature is to allow auto-placing of landfill (need to consider non-Nauvis planets).
-        can_place = true
+        -- Keep foundation ghosts (e.g. landfill) when placing a floor: the
+        -- floor may only be placeable because of the foundation underneath.
       else
         -- This tile doesn't pair with what we're placing, destroy it so we can replace it.
         entity.destroy()
@@ -496,8 +486,20 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
 
   -- If the tile is already the tile we're trying to place, nothing to do!
   if tile.name == tile_name then
-    can_place = false
+    return
   end
+
+  -- Ask the engine whether a player could place this ghost here. This honours
+  -- every placement rule (item tile conditions, collision layers, Aquilo's
+  -- meltable ice, space platforms, ...) including any foundation ghost
+  -- already at this position.
+  local can_place = surface.can_place_entity {
+    name = "tile-ghost",
+    inner_name = tile_name,
+    position = {x, y},
+    force = force,
+    build_check_type = defines.build_check_type.manual_ghost,
+  }
 
   if can_place then
     surface.create_entity {
@@ -570,5 +572,6 @@ if script.active_mods["factorio-test"] then
     "tests/placement",
     "tests/queue",
     "tests/gui",
+    "tests/space_age",
   }, { load_luassert = true })
 end

@@ -11,6 +11,6 @@
   "factorio-test": {
     "modPath": ".",
     "dataDirectory": "./.factorio-test-data",
-    "mods": []
+    "mods": ["space-age"]
   }
 }

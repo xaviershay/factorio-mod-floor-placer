@@ -36,7 +36,7 @@ similar on Linux/macOS). Otherwise, do one of the following:
   {
     "modPath": ".",
     "dataDirectory": "./.factorio-test-data",
-    "mods": [],
+    "mods": ["space-age"],
     "factorioPath": "E:/Steam/steamapps/common/Factorio/bin/x64/factorio.exe"
   }
   ```
