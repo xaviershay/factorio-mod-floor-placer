@@ -204,3 +204,30 @@ describe("on a space platform", function()
     }, h.ghosts(surface, h.area(32, 32, 33, 33)))
   end)
 end)
+
+describe("frozen tiles", function()
+  before_each(h.reset_mod_state)
+
+  -- Re-placing a tile over its own frozen variant just thaws it, and it
+  -- freezes again without a heat source.
+  test.each({
+    { frozen = "frozen-concrete", tile = "concrete" },
+    { frozen = "frozen-refined-concrete", tile = "refined-concrete" },
+    { frozen = "frozen-stone-path", tile = "stone-path" },
+    { frozen = "frozen-hazard-concrete-left", tile = "hazard-concrete-left" },
+  })("does not re-pave $frozen with $tile", function(c)
+    local surface = h.create_surface(c.frozen)
+
+    h.pave(surface, h.area(0, 0, 2, 1), c.tile)
+
+    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 2, 1)))
+  end)
+
+  test("upgrades frozen concrete to refined concrete", function()
+    local surface = h.create_surface("frozen-concrete")
+
+    h.pave(surface, h.area(0, 0, 2, 1), "refined-concrete")
+
+    assert.are_equal(2, h.ghost_count(surface, h.area(0, 0, 2, 1)))
+  end)
+end)
