@@ -23,6 +23,16 @@ script.on_configuration_changed(function()
   storage.tick_handler_registered = storage.tick_handler_registered or false
 end)
 
+-- Event handlers aren't saved with the game, so a queue that was still being
+-- processed when the game was saved needs its tick handler registered again.
+-- (on_load can't modify storage, so storage.tick_handler_registered is left
+-- as saved, which is true exactly when the handler must be registered.)
+script.on_load(function()
+  if storage.tick_handler_registered then
+    script.on_event(defines.events.on_tick, process_placement_queue)
+  end
+end)
+
 script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end

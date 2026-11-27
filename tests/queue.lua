@@ -89,3 +89,40 @@ describe("large areas", function()
     end)
   end)
 end)
+
+describe("save and load", function()
+  before_each(h.reset_mod_state)
+
+  -- Local variables (and after_test callbacks) don't survive the reload, so
+  -- state the second half needs is kept in storage.
+  test("queued jobs still finish after the game is reloaded", function()
+    local player_settings = settings.get_player_settings(h.player())
+    storage.test_reload = {
+      original_max = player_settings["floor-placer-max-tiles-per-tick"].value,
+    }
+    player_settings["floor-placer-max-tiles-per-tick"] = { value = 10 }
+    local surface = h.create_surface("grass-1", nil, { keep = true })
+    storage.test_reload.surface = surface.name
+
+    h.pave(surface, h.area(0, 0, 5, 5), "concrete")
+  end).after_reload_script(function()
+    local state = storage.test_reload
+    local surface = game.surfaces[state.surface]
+
+    -- A job queued after loading, while the earlier one is still pending.
+    h.pave(surface, h.area(10, 0, 15, 5), "concrete")
+
+    after_ticks(10, function()
+      settings.get_player_settings(h.player())["floor-placer-max-tiles-per-tick"] = { value = state.original_max }
+      storage.test_reload = nil
+      local before_reload = h.ghost_count(surface, h.area(0, 0, 5, 5))
+      local after_reload = h.ghost_count(surface, h.area(10, 0, 15, 5))
+      local queued = #storage.placement_queue
+      clear_placement_queue()
+      game.delete_surface(surface)
+      assert.are_equal(25, before_reload)
+      assert.are_equal(25, after_reload)
+      assert.are_equal(0, queued)
+    end)
+  end)
+end)

@@ -6,7 +6,9 @@ local surface_counter = 0
 -- Creates a fresh, empty surface with every tile in `area` set to `fill`
 -- (default "grass-1"), and deletes it after the current test. Map generation
 -- is disabled for entities/decoratives so nothing random gets in the way.
-function helpers.create_surface(fill, area)
+-- Pass opts.keep = true to skip the automatic cleanup (needed before a
+-- reload, where after_test can't be used); delete it yourself instead.
+function helpers.create_surface(fill, area, opts)
   surface_counter = surface_counter + 1
   area = area or { left_top = { x = -32, y = -32 }, right_bottom = { x = 32, y = 32 } }
 
@@ -24,11 +26,13 @@ function helpers.create_surface(fill, area)
 
   helpers.set_tiles(surface, fill or "grass-1", area)
 
-  after_test(function()
-    if surface.valid then
-      game.delete_surface(surface)
-    end
-  end)
+  if not (opts and opts.keep) then
+    after_test(function()
+      if surface.valid then
+        game.delete_surface(surface)
+      end
+    end)
+  end
 
   return surface
 end
