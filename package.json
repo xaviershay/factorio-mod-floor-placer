@@ -1,0 +1,16 @@
+{
+  "name": "floor-placer-tests",
+  "private": true,
+  "scripts": {
+    "test": "factorio-test run",
+    "test:watch": "factorio-test run --graphics --watch"
+  },
+  "devDependencies": {
+    "factorio-test-cli": "3.9.0"
+  },
+  "factorio-test": {
+    "modPath": ".",
+    "dataDirectory": "./.factorio-test-data",
+    "mods": ["space-age"]
+  }
+}

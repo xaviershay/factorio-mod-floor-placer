@@ -1,2 +1,5 @@
 *.zip
 .vscode
+node_modules/
+.factorio-test-data/
+factorio-test.json

@@ -3,6 +3,9 @@ local prefix = "floor_item_picker_button_"
 -- Helper function to get the max tiles per tick setting for a player
 -- This is a runtime-per-user setting, so each player can have their own value
 function get_max_tiles_per_tick(player)
+  if not (player and player.valid) then
+    return prototypes.mod_setting["floor-placer-max-tiles-per-tick"].default_value
+  end
   return settings.get_player_settings(player)["floor-placer-max-tiles-per-tick"].value
 end
 
@@ -12,15 +15,94 @@ function log_error(msg)
   game.print(log_prefix .. msg)
 end
 
--- Phase 2: Initialize storage variables for placement queue
+-- Per-player state, keyed by player index:
+--   active: whether the picker is open and the tool in use
+--   selected: name of the selected tile item
+--   selected_by_surface: surface index -> name of the tile item last selected
+--     on that surface
+--   gui_location: where the picker window was last dragged to
+function get_player_state(player)
+  storage.players = storage.players or {}
+  local state = storage.players[player.index]
+  if not state then
+    state = {active = false}
+    storage.players[player.index] = state
+  end
+  return state
+end
+
+-- Versions before 0.5.0 kept this state at the top level of storage, shared
+-- by every player. Each player starts from the old shared selection and
+-- window position; only players with the picker actually open are active.
+function migrate_player_state()
+  storage.players = storage.players or {}
+  if storage.active == nil and storage.selected == nil and storage.gui_location == nil then
+    return
+  end
+  for _, player in pairs(game.players) do
+    local state = get_player_state(player)
+    state.selected = state.selected or storage.selected
+    state.gui_location = state.gui_location or storage.gui_location
+    state.active = player.gui.screen.floor_item_picker_frame ~= nil
+  end
+  storage.active = nil
+  storage.selected = nil
+  storage.gui_location = nil
+end
+
 script.on_init(function()
   storage.placement_queue = storage.placement_queue or {}
   storage.tick_handler_registered = storage.tick_handler_registered or false
+  storage.players = {}
 end)
 
 script.on_configuration_changed(function()
   storage.placement_queue = storage.placement_queue or {}
   storage.tick_handler_registered = storage.tick_handler_registered or false
+  migrate_player_state()
+end)
+
+script.on_event(defines.events.on_player_removed, function(event)
+  if storage.players then
+    storage.players[event.player_index] = nil
+  end
+end)
+
+-- The tile item `player` last selected on the surface they're on, if any.
+function get_surface_selection(player)
+  local by_surface = get_player_state(player).selected_by_surface
+  return by_surface and by_surface[player.surface.index]
+end
+
+-- With the picker open, moving to another surface switches to the tile last
+-- used there. A surface with nothing remembered keeps the current selection.
+script.on_event(defines.events.on_player_changed_surface, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  if not get_player_state(player).active then return end
+  local remembered = get_surface_selection(player)
+  local _, item_to_tile = get_available_tile_items()
+  if remembered and item_to_tile[remembered] then
+    update_gui_selection(player, remembered)
+  end
+end)
+
+script.on_event(defines.events.on_surface_deleted, function(event)
+  for _, state in pairs(storage.players or {}) do
+    if state.selected_by_surface then
+      state.selected_by_surface[event.surface_index] = nil
+    end
+  end
+end)
+
+-- Event handlers aren't saved with the game, so a queue that was still being
+-- processed when the game was saved needs its tick handler registered again.
+-- (on_load can't modify storage, so storage.tick_handler_registered is left
+-- as saved, which is true exactly when the handler must be registered.)
+script.on_load(function()
+  if storage.tick_handler_registered then
+    script.on_event(defines.events.on_tick, process_placement_queue)
+  end
 end)
 
 script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
@@ -33,25 +115,38 @@ script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
       toggle_off(player)
     end
   else
-    if storage.active then
+    if get_player_state(player).active then
       toggle_off(player)
     end
   end
 end)
 
-script.on_event({defines.events.on_player_selected_area}, function(event)
+function handle_selected_area(event, underlay)
     if event.item == 'floor-selection-tool' then
-      if not storage.active then
+      local player = game.get_player(event.player_index)
+      if not player then return end
+      local state = get_player_state(player)
+      if not state.active then
         log_error("Selected area but GUI was not toggled on")
         return
       end
 
-      local selected = storage.selected
+      local selected = state.selected
       if not selected then
         log_error("No item selected")
       end
-      process_selected_area_with_this_mod(event, selected)
+      process_selected_area_with_this_mod(event, selected, underlay)
     end
+end
+
+script.on_event(defines.events.on_player_selected_area, function(event)
+  handle_selected_area(event, false)
+end)
+
+-- Alt-select (shift-drag) also places an underlay (landfill, ice platform,
+-- ...) wherever the selected floor can't be placed directly.
+script.on_event(defines.events.on_player_alt_selected_area, function(event)
+  handle_selected_area(event, true)
 end)
 
 script.on_event({defines.events.on_lua_shortcut}, function(event)
@@ -72,7 +167,7 @@ script.on_event("floor-selection-tool-next-tile", function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end
   
-  if storage.active then
+  if get_player_state(player).active then
     cycle_tile(player, 1)
   end
 end)
@@ -81,16 +176,16 @@ script.on_event("floor-selection-tool-previous-tile", function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end
   
-  if storage.active then
+  if get_player_state(player).active then
     cycle_tile(player, -1)
   end
 end)
 
 function handle_on_lua_shortcut(event)
   if event.prototype_name == "floor-shortcut" then
-    local data = storage
     local player = game.get_player(event.player_index)
     if not player then log_error("player nil"); return end
+    local data = get_player_state(player)
 
     if not data.active then
       data.active = true
@@ -111,7 +206,7 @@ function handle_on_lua_shortcut(event)
 end
 
 function toggle_off(player)
-  storage.active = false
+  get_player_state(player).active = false
   hide_gui(player)
   -- Clear the selection cursor
   -- This check _should_ be redundant, stack should always be present when GUI is
@@ -149,9 +244,12 @@ end)
 
 script.on_event(defines.events.on_gui_location_changed, function(event)
     local element = event.element
-    
+    if not (element and element.valid) then
+      return
+    end
+
     if element.name == "floor_item_picker_frame" then
-      storage.gui_location = element.location
+      get_player_state(game.get_player(event.player_index)).gui_location = element.location
     end
 end)
 
@@ -169,10 +267,12 @@ function get_available_tile_items()
   local tile_list = {}
   local item_to_tile = {}
   for _, tile in pairs(available_tiles) do
-    if tile.items_to_place_this then
+    -- Hidden tiles and items (e.g. T.H.U.D.'s "Landing Preview") are internal
+    -- to other mods, not something players can obtain and place.
+    if tile.items_to_place_this and not tile.hidden then
       for _, placing_item in pairs(tile.items_to_place_this) do
         local name = placing_item.name
-        if not item_to_tile[name] then
+        if not item_to_tile[name] and not prototypes.item[name].hidden then
           table.insert(tile_list, name)
           item_to_tile[name] = tile.name
         end
@@ -183,12 +283,27 @@ function get_available_tile_items()
   return tile_list, item_to_tile
 end
 
-function update_gui_selection(player, selected_item)
-  storage.selected = selected_item
-  
+-- The table of tile buttons in `player`'s picker, or nil if it isn't open.
+function get_tile_selector(player)
   local frame = player.gui.screen.floor_item_picker_frame
-  if frame and frame.valid then
-    local selector = frame.inner_frame.tile_selector
+  if not (frame and frame.valid) then return nil end
+  local inner = frame.inner_frame
+  local scroll = inner and inner.valid and inner.tile_scroll_pane
+  local selector = scroll and scroll.valid and scroll.tile_selector
+  if selector and selector.valid then
+    return selector
+  end
+  return nil
+end
+
+function update_gui_selection(player, selected_item)
+  local state = get_player_state(player)
+  state.selected = selected_item
+  state.selected_by_surface = state.selected_by_surface or {}
+  state.selected_by_surface[player.surface.index] = selected_item
+
+  local selector = get_tile_selector(player)
+  if selector then
     for _, option_name in pairs(selector.children_names) do
       local item_name = string.sub(option_name, string.len(prefix) + 1)
       if item_name == selected_item then
@@ -215,7 +330,7 @@ function cycle_tile(player, direction)
   -- Find the current selected tile index
   local current_index = nil
   for i, item_name in ipairs(tile_list) do
-    if item_name == storage.selected then
+    if item_name == get_player_state(player).selected then
       current_index = i
       break
     end
@@ -238,30 +353,30 @@ function cycle_tile(player, direction)
   update_gui_selection(player, new_selected)
 end
 
+-- Space Age has 13 placeable tile items, so they fit in a single row.
+TILE_SELECTOR_COLUMNS = 13
+
 function show_gui(player)
   local tile_list, items = get_available_tile_items()
 
-  local old_selected = storage.selected
-  local new_selected = nil
+  local state = get_player_state(player)
 
-  for _, name in ipairs(tile_list) do
-    if old_selected == nil then
-      old_selected = name
-      new_selected = name
-    else
-      if old_selected == name then
-        new_selected = old_selected
-      end
-    end
-  end
-
-  if not new_selected then
+  if #tile_list == 0 then
     log_error("No available items to place paths")
-    storage.selected = nil
+    state.selected = nil
     return false
   end
+
+  -- The tile last used on this surface, else the current selection, else the
+  -- first tile, skipping any that are no longer available.
+  local new_selected = tile_list[1]
+  for _, candidate in ipairs({state.selected, get_surface_selection(player)}) do
+    if items[candidate] then
+      new_selected = candidate
+    end
+  end
   
-  storage.selected = new_selected
+  state.selected = new_selected
   -- Store the list for easy reference when processing button clicks
   storage.tile_items = items
 
@@ -270,7 +385,7 @@ function show_gui(player)
       name = "floor_item_picker_frame",
       direction = "vertical",
   }
-  local location = storage.gui_location
+  local location = state.gui_location
   if location then
     frame.location = location
   end
@@ -322,14 +437,6 @@ function show_gui(player)
     }
     close_button.style.height = 24
     close_button.style.width = 24
-  --frame.auto_center = true
-  player.opened = frame
-  --local label = frame.add {
-  --    type = "label",
-  --    caption = "Check it out a frame",            
-  --}
-  --label.style.maximal_width = 300
-  --label.style.single_line = false
 
   local innerFrame = frame.add {
       type = "frame",
@@ -338,11 +445,22 @@ function show_gui(player)
       style="inside_shallow_frame",
   }
 
-  -- innerFrame.add {type = "line"}
-  local flow = innerFrame.add {
-      type = "flow",
-      direction = "horizontal",
-      name = "tile_selector"
+  -- A grid of tile buttons that scrolls vertically, so mods adding many tiles
+  -- (e.g. Dectorio) don't make the window too wide to use.
+  local scroll_pane = innerFrame.add {
+      type = "scroll-pane",
+      name = "tile_scroll_pane",
+      horizontal_scroll_policy = "never",
+      vertical_scroll_policy = "auto",
+  }
+  scroll_pane.style.maximal_height = 300
+  scroll_pane.style.minimal_width = 400
+  scroll_pane.style.padding = 4
+
+  local tile_selector = scroll_pane.add {
+      type = "table",
+      name = "tile_selector",
+      column_count = TILE_SELECTOR_COLUMNS,
   }
 
   for item_name, _ in pairs(items) do
@@ -351,7 +469,7 @@ function show_gui(player)
         style = "slot_sized_button_pressed"
     end
 
-    local button = flow.add {
+    local button = tile_selector.add {
       type = "choose-elem-button",
       name = "floor_item_picker_button_" .. item_name,
       elem_type = "item",
@@ -360,6 +478,8 @@ function show_gui(player)
     }
     button.locked = true
   end
+
+  player.opened = frame
 end
 
 -- Calculate the total number of tiles in an area
@@ -425,6 +545,22 @@ function process_placement_queue(event)
   
   -- Get the first (oldest) job from the queue
   local job = storage.placement_queue[1]
+
+  -- The surface or force may have gone away since the job was queued (surface
+  -- deleted, forces merged). There's nowhere left to place it, so drop it.
+  if not (job.surface.valid and job.force.valid) then
+    table.remove(storage.placement_queue, 1)
+    if #storage.placement_queue == 0 then
+      deregister_tick_handler()
+    end
+    return
+  end
+
+  -- The player may have left the game; ghosts are still placed, just not
+  -- attributed to them.
+  if job.player and not job.player.valid then
+    job.player = nil
+  end
   
   -- Get the player's setting value
   local max_tiles_per_tick = get_max_tiles_per_tick(job.player)
@@ -434,7 +570,7 @@ function process_placement_queue(event)
   
   -- Process each tile
   for _, coord in ipairs(coords) do
-    process_tile_placement(coord.x, coord.y, job.tile_name, job.surface, job.force, job.player)
+    process_tile_placement(coord.x, coord.y, job.tile_name, job.surface, job.force, job.player, job.underlay_options)
   end
   
   -- Update the job's offset
@@ -453,9 +589,168 @@ function process_placement_queue(event)
   end
 end
 
+-- Item name -> list of names of recipes producing it. Prototypes can't change
+-- while the game is running, so this is built once per load.
+local item_recipes
+
+function get_item_recipes()
+  if not item_recipes then
+    item_recipes = {}
+    for recipe_name, recipe in pairs(prototypes.recipe) do
+      for _, product in pairs(recipe.products) do
+        if product.type == "item" then
+          item_recipes[product.name] = item_recipes[product.name] or {}
+          table.insert(item_recipes[product.name], recipe_name)
+        end
+      end
+    end
+  end
+  return item_recipes
+end
+
+-- Whether `item_name` can currently be obtained: `player` is carrying some
+-- (their personal roboport builds from their inventory), or `force` can make
+-- it, because some recipe producing it is enabled. Items no recipe produces
+-- are assumed obtainable some other way. `player` may be nil.
+function is_item_available(item_name, force, player)
+  if player and player.valid and player.get_item_count(item_name) > 0 then
+    return true
+  end
+  local recipes = get_item_recipes()[item_name]
+  if not recipes then
+    return true
+  end
+  for _, recipe_name in pairs(recipes) do
+    local recipe = force.recipes[recipe_name]
+    if recipe and recipe.enabled then
+      return true
+    end
+  end
+  return false
+end
+
+-- Names of tiles some plant needs to grow on (e.g. Gleba's soils). These are
+-- for farming, so they aren't used as underlays even though they are
+-- foundation tiles.
+function get_plant_tiles()
+  local tiles = {}
+  for _, plant in pairs(prototypes.get_entity_filtered{{filter = "type", type = "plant"}}) do
+    local autoplace = plant.autoplace_specification
+    if autoplace and autoplace.tile_restriction then
+      for _, restriction in pairs(autoplace.tile_restriction) do
+        if restriction.first then
+          tiles[restriction.first] = true
+        end
+      end
+    end
+  end
+  return tiles
+end
+
+-- Items that place a foundation tile (landfill, ice platform, foundation,
+-- ...), most specific first: an item restricted to fewer tiles is assumed to
+-- be the cheap, purpose-built option (landfill before foundation). Ties
+-- break by name so the choice is deterministic. Soils plants grow on are
+-- left out (see get_plant_tiles).
+local underlay_candidates
+
+function get_underlay_candidates()
+  if not underlay_candidates then
+    underlay_candidates = {}
+    local plant_tiles = get_plant_tiles()
+    for item_name, item in pairs(prototypes.item) do
+      local result = item.place_as_tile_result
+      if result and result.result.is_foundation and not plant_tiles[result.result.name] then
+        local condition = result.tile_condition
+        table.insert(underlay_candidates, {
+          item = item_name,
+          tile = result.result.name,
+          specificity = (condition and #condition > 0) and #condition or math.huge,
+        })
+      end
+    end
+    table.sort(underlay_candidates, function(a, b)
+      if a.specificity ~= b.specificity then
+        return a.specificity < b.specificity
+      end
+      return a.item < b.item
+    end)
+  end
+  return underlay_candidates
+end
+
+function can_place_tile_ghost(surface, position, tile_name, force)
+  return surface.can_place_entity {
+    name = "tile-ghost",
+    inner_name = tile_name,
+    position = position,
+    force = force,
+    build_check_type = defines.build_check_type.manual_ghost,
+  }
+end
+
+-- Tries each available underlay at `position` until one makes `tile_name`
+-- placeable on top of it, leaving that underlay's ghost in place. Returns
+-- the underlay tile name, or nil (leaving nothing behind) if none works.
+--
+-- The engine's check counts ghosts already at the position, so placing the
+-- underlay ghost first and then asking whether the floor fits on it gives
+-- the authoritative answer, rather than reimplementing the rules.
+function place_underlay(surface, position, tile_name, force, player, only)
+  for _, candidate in ipairs(get_underlay_candidates()) do
+    if (not only or candidate.tile == only)
+        and is_item_available(candidate.item, force, player)
+        and can_place_tile_ghost(surface, position, candidate.tile, force) then
+      local ghost = surface.create_entity {
+        name = "tile-ghost",
+        inner_name = candidate.tile,
+        position = position,
+        force = force,
+        player = player,
+      }
+      if ghost then
+        if can_place_tile_ghost(surface, position, tile_name, force) then
+          return candidate.tile
+        end
+        ghost.destroy()
+      end
+    end
+  end
+  return nil
+end
+
+-- Whether `existing` (a tile prototype) already counts as `placing` (the tile
+-- prototype being placed): the same tile, a tile the same item places (e.g.
+-- hazard concrete's "right" variant, since the item always places "left"), or
+-- a frozen variant of either. Re-placing any of these would only spend an
+-- item to thaw the tile (which refreezes without heating) or flip stripes.
+function is_already_paved(existing, placing)
+  local placing_items = {}
+  for _, item in pairs(placing.items_to_place_this or {}) do
+    placing_items[item.name] = true
+  end
+  local function matches(tile)
+    if tile.name == placing.name then
+      return true
+    end
+    for _, item in pairs(tile.items_to_place_this or {}) do
+      if placing_items[item.name] then
+        return true
+      end
+    end
+    return false
+  end
+  return matches(existing) or (existing.thawed_variant ~= nil and matches(existing.thawed_variant))
+end
+
 -- Process placement of a single tile at coordinates (x, y)
 -- Extracted from the double-loop in process_selected_area_with_this_mod
-function process_tile_placement(x, y, tile_name, surface, force, player)
+--
+-- underlay_options, if given, is {cache = {}}: also place an underlay where
+-- the tile can't go directly. The cache maps existing tile name -> chosen
+-- underlay tile name (or false for none), since the answer depends only on
+-- the tile name and the search is relatively expensive.
+function process_tile_placement(x, y, tile_name, surface, force, player, underlay_options)
   local tile = surface.get_tile(x, y)
 
   -- From satellite view it is possible to select a tile from a chunk that
@@ -470,36 +765,56 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
     return
   end
 
-  -- TODO: Test this on non-Nauvis planets
-  -- Non-foundation tiles must be placed on ground or foundation ghosts
-  -- Foundation tiles must be placed on water
-  local can_place = not placing_tile_prototype.is_foundation and tile.collides_with("ground_tile") or
-                      (placing_tile_prototype.is_foundation and tile.collides_with("water_tile"))
-
-  local existing = tile.get_tile_ghosts(force)
-
-  for _, entity in pairs(existing) do
+  -- Existing tile ghosts here that placing this tile would replace. A floor
+  -- keeps any foundation ghost (e.g. landfill) beneath it, since the floor
+  -- may only be placeable because of it. Collected now, before any underlay
+  -- ghost is added below.
+  local replaced = {}
+  for _, entity in pairs(tile.get_tile_ghosts(force)) do
     if entity.ghost_type == "tile" then
-      if not placing_tile_prototype.is_foundation and prototypes.tile[entity.ghost_name].is_foundation then
-        -- We're trying to place a ground tile on water, which normally
-        -- isn't allowed, but there is a landfill ghost waiting to be placed
-        -- so we can layer on top of it.
-        --
-        -- A possible future feature is to allow auto-placing of landfill (need to consider non-Nauvis planets).
-        can_place = true
-      else
-        -- This tile doesn't pair with what we're placing, destroy it so we can replace it.
-        entity.destroy()
+      if entity.ghost_name == tile_name then
+        -- Already planned, nothing to do.
+        return
+      end
+      if placing_tile_prototype.is_foundation or not prototypes.tile[entity.ghost_name].is_foundation then
+        table.insert(replaced, entity)
       end
     end
   end
 
-  -- If the tile is already the tile we're trying to place, nothing to do!
-  if tile.name == tile_name then
-    can_place = false
+  -- If the tile is already what we're trying to place, nothing to place, but
+  -- other plans for it are cancelled.
+  if is_already_paved(tile.prototype, placing_tile_prototype) then
+    for _, entity in pairs(replaced) do
+      entity.destroy()
+    end
+    return
+  end
+
+  -- Ask the engine whether a player could place this ghost here. This honours
+  -- every placement rule (item tile conditions, collision layers, Aquilo's
+  -- meltable ice, space platforms, ...) including any foundation ghost
+  -- already at this position.
+  local can_place = can_place_tile_ghost(surface, {x, y}, tile_name, force)
+
+  if not can_place and underlay_options then
+    local cache = underlay_options.cache
+    local cached = cache[tile.name]
+    if cached ~= false then
+      local underlay = place_underlay(surface, {x, y}, tile_name, force, player, cached)
+      if cached == nil then
+        cache[tile.name] = underlay or false
+      end
+      can_place = underlay ~= nil
+    end
   end
 
   if can_place then
+    -- Only now that the new ghost is going in: existing ghosts are kept if
+    -- the new tile can't be placed.
+    for _, entity in pairs(replaced) do
+      entity.destroy()
+    end
     surface.create_entity {
       name = "tile-ghost",
       inner_name = tile_name,
@@ -510,7 +825,7 @@ function process_tile_placement(x, y, tile_name, surface, force, player)
   end
 end
 
-function process_selected_area_with_this_mod(event, selected)
+function process_selected_area_with_this_mod(event, selected, underlay)
   local player = game.get_player(event.player_index)
   if not player then return end
 
@@ -522,28 +837,60 @@ function process_selected_area_with_this_mod(event, selected)
     return
   end
 
+  pave_area{
+    surface = event.surface,
+    force = player.force,
+    player = player,
+    area = area,
+    tile_name = tile_name,
+    underlay = underlay,
+  }
+end
+
+-- Entry point for placing tile ghosts over an area, independent of the
+-- selection tool so it can be driven directly (e.g. by tests).
+--
+-- args: {surface, force, player, area, tile_name, underlay}
+-- underlay: also place an underlay (landfill, ...) where needed.
+-- Small areas are processed immediately; larger ones are queued and processed
+-- over subsequent ticks, limited by the player's max tiles per tick setting.
+function pave_area(args)
+  local area = args.area
   local total_tiles = calculate_total_tiles(area)
-  local max_tiles_per_tick = get_max_tiles_per_tick(player)
-  
+  local max_tiles_per_tick = get_max_tiles_per_tick(args.player)
+  local underlay_options = args.underlay and {cache = {}} or nil
+
   if total_tiles <= max_tiles_per_tick then
     -- Fast path: Process immediately for small areas
     for x=math.floor(area.left_top.x),math.ceil(area.right_bottom.x)-1 do
       for y=math.floor(area.left_top.y),math.ceil(area.right_bottom.y)-1 do
-        process_tile_placement(x, y, tile_name, player.surface, player.force, player)
+        process_tile_placement(x, y, args.tile_name, args.surface, args.force, args.player, underlay_options)
       end
     end
   else
     -- Queue path: Create job and enqueue for rate-limited processing
     local job = {
       area = area,
-      tile_name = tile_name,
-      surface = player.surface,
-      force = player.force,
-      player = player,
+      tile_name = args.tile_name,
+      surface = args.surface,
+      force = args.force,
+      player = args.player,
+      underlay_options = underlay_options,
       offset = 0
     }
-    
+
     table.insert(storage.placement_queue, job)
     register_tick_handler()
   end
+end
+
+if script.active_mods["factorio-test"] then
+  require("tests/dev")
+  require("__factorio-test__/init")({
+    "tests/placement",
+    "tests/queue",
+    "tests/gui",
+    "tests/space_age",
+    "tests/dev_test",
+  }, { load_luassert = true })
 end
