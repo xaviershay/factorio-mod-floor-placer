@@ -243,6 +243,54 @@ describe("on a space platform", function()
   end)
 end)
 
+-- Issue #7: thrusters and asteroid collectors need some tiles next to them to
+-- stay empty space (the thruster's exhaust, the collector's arm), but paving
+-- platform foundation across them used to fill those in.
+describe("around thrusters and asteroid collectors", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.set_recipes({ ["space-platform-foundation"] = true })
+  end)
+
+  -- Each entity sits on the bottom edge of a block of foundation (y < 40),
+  -- hanging over empty space. `keep_empty` is the area its tile rules need to
+  -- stay empty space; `paved` is empty space beside it that should be paved.
+  local cases = {}
+  for _, built in ipairs({ true, false }) do
+    table.insert(cases, {
+      entity = "thruster", built = built, position = { 34, 41 }, direction = defines.direction.north,
+      keep_empty = h.area(32, 44, 36, 49), paved = h.area(30, 40, 32, 49),
+    })
+    table.insert(cases, {
+      entity = "asteroid-collector", built = built, position = { 44, 41 }, direction = defines.direction.south,
+      keep_empty = h.area(43, 42, 46, 46), paved = h.area(40, 40, 43, 49),
+    })
+  end
+
+  test.each(cases)("leaves the empty-space zone of a $entity clear (built: $built)", function(c)
+    local surface = h.create_platform_surface("empty-space", h.area(20, 20, 60, 60))
+    h.set_tiles(surface, "space-platform-foundation", h.area(30, 30, 50, 40))
+    local force = h.player().force
+    local entity = surface.create_entity({
+      name = c.built and c.entity or "entity-ghost",
+      inner_name = not c.built and c.entity or nil,
+      position = c.position,
+      direction = c.direction,
+      force = force,
+    })
+    assert.is_true(entity and entity.valid, "couldn't create " .. c.entity)
+
+    -- 9x9 tiles around the entity, small enough to be placed immediately.
+    local x, y = c.position[1], c.position[2]
+    h.pave(surface, h.area(x - 4, y - 1, x + 5, y + 8), "space-platform-foundation")
+
+    assert.are_same({}, h.ghosts(surface, c.keep_empty))
+    local paved = c.paved
+    local expected = (paved.right_bottom.x - paved.left_top.x) * (paved.right_bottom.y - paved.left_top.y)
+    assert.are_equal(expected, h.ghost_count(surface, paved))
+  end)
+end)
+
 describe("frozen tiles", function()
   before_each(h.reset_mod_state)
 
