@@ -1,5 +1,5 @@
 -- Developer helpers for manual testing. Only loaded alongside the tests (when
--- the factorio-test mod is active), and excluded from releases.
+-- the factorio-test mod is active).
 
 local ARMORS = { "mech-armor", "power-armor-mk2", "power-armor", "modular-armor" }
 local EQUIPMENT = {

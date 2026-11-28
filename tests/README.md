@@ -65,3 +65,10 @@ similar on Linux/macOS). Otherwise, do one of the following:
 - Assertions use luassert (`assert.are_equal`, `assert.are_same`, ...).
 - Use `after_ticks` and `on_tick` for anything asynchronous, like the
   placement queue.
+
+## Releases
+
+`tests/` is included in release zips. `data.lua` and `control.lua` load files
+from it whenever the `factorio-test` mod is active, so leaving it out would stop
+Floor Placer loading for any player who has `factorio-test` enabled. Without
+`factorio-test`, nothing in `tests/` is loaded.

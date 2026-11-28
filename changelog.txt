@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.5.0
+Date: 2026-11-28
   Features:
     - The selected tile is remembered for each surface.
     - The tile picker shows tiles in a grid that scrolls, so it stays usable with mods that add many tiles. Thanks Hoochie63.

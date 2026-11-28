@@ -26,8 +26,9 @@ rm -Rf $BUILDDIR/.git*
 rm -Rf $BUILDDIR/.github
 rm -Rf $BUILDDIR/.vscode
 rm -Rf $BUILDDIR/bin
-# Test harness (see tests/README.md)
-rm -Rf $BUILDDIR/tests
+# Test harness tooling (see tests/README.md). tests/ itself is kept: data.lua
+# and control.lua load it when the factorio-test mod is active, so leaving it
+# out would stop the mod loading for anyone who has factorio-test enabled.
 rm -Rf $BUILDDIR/node_modules
 rm -Rf $BUILDDIR/.factorio-test-data
 rm -f $BUILDDIR/package.json $BUILDDIR/package-lock.json $BUILDDIR/factorio-test.json
