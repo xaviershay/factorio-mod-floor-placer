@@ -4,8 +4,6 @@ Version: 0.5.0
     - The selected tile is remembered for each surface.
     - The tile picker shows tiles in a grid that scrolls, so it stays usable with mods that add many tiles. Thanks Hoochie63.
     - Shift-drag to also place an underlay (landfill, ice platform, foundation, ...) where the chosen floor can't be placed directly, e.g. concrete on Aquilo's ocean.  Soils that plants grow on, such as Gleba's artificial soils, are never used as underlays.
-  Changes:
-    - Requires Factorio 2.1.
   Bugfixes:
     - The tile picker now opens when the previously selected tile no longer exists (e.g. its mod was removed), selecting the first tile instead.
     - The tile picker no longer shows hidden tiles from other mods.
