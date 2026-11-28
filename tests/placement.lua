@@ -10,6 +10,17 @@ describe("tile item list", function()
     assert.are_equal("landfill", item_to_tile["landfill"])
   end)
 
+  -- e.g. T.H.U.D.'s "Landing Preview". tests/data.lua adds a similar one.
+  test("leaves out hidden items and tiles", function()
+    assert.is_not_nil(prototypes.item["floor-placer-test-hidden-tile"], "test fixture not loaded")
+    local tile_list, item_to_tile = get_available_tile_items()
+    assert.is_nil(item_to_tile["floor-placer-test-hidden-tile"])
+    for _, item_name in ipairs(tile_list) do
+      assert.is_false(prototypes.item[item_name].hidden, "hidden item " .. item_name)
+      assert.is_false(prototypes.tile[item_to_tile[item_name]].hidden, "hidden tile for " .. item_name)
+    end
+  end)
+
   test("lists each item once", function()
     local tile_list = get_available_tile_items()
     local seen = {}

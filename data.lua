@@ -41,3 +41,8 @@ data:extend{
         key_sequence = "",
     },
 }
+
+-- Test-only prototypes: only loaded alongside the tests (see tests/README.md).
+if mods["factorio-test"] then
+  require("tests.data")
+end

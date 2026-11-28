@@ -235,10 +235,12 @@ function get_available_tile_items()
   local tile_list = {}
   local item_to_tile = {}
   for _, tile in pairs(available_tiles) do
-    if tile.items_to_place_this then
+    -- Hidden tiles and items (e.g. T.H.U.D.'s "Landing Preview") are internal
+    -- to other mods, not something players can obtain and place.
+    if tile.items_to_place_this and not tile.hidden then
       for _, placing_item in pairs(tile.items_to_place_this) do
         local name = placing_item.name
-        if not item_to_tile[name] then
+        if not item_to_tile[name] and not prototypes.item[name].hidden then
           table.insert(tile_list, name)
           item_to_tile[name] = tile.name
         end
