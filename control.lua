@@ -783,10 +783,12 @@ function pave_area(args)
 end
 
 if script.active_mods["factorio-test"] then
+  require("tests/dev")
   require("__factorio-test__/init")({
     "tests/placement",
     "tests/queue",
     "tests/gui",
     "tests/space_age",
+    "tests/dev_test",
   }, { load_luassert = true })
 end
