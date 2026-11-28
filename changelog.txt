@@ -4,6 +4,7 @@ Version: 0.7.0
     - New "Build floor ghosts from inventory" player setting, off by default: walking near floor and landfill ghosts builds them from your inventory, as if placed by hand.
   Bugfixes:
     - Fixed a crash when dragging with no tile selected.
+    - When no tiles can be placed (e.g. other mods hide them all), the shortcut no longer hands out the selection tool without opening the picker.
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.0
 Date: 2026-11-29

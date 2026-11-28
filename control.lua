@@ -225,7 +225,11 @@ function handle_on_lua_shortcut(event)
     if not data.active then
       data.active = true
 
-      show_gui(player)
+      if show_gui(player) == false then
+        -- No tiles to place, so there's nothing to select or drag with.
+        data.active = false
+        return
+      end
 
       -- Enable the selection cursor
       -- Check if the cursor stack is valid and clear it if so

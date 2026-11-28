@@ -383,3 +383,23 @@ describe("dragging with no tile selected", function()
     assert.are_same({}, h.ghosts(surface, h.area(0, 0, 2, 2)))
   end)
 end)
+
+describe("opening with no placeable tiles", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    -- e.g. every tile item hidden by other mods.
+    local original = get_available_tile_items
+    get_available_tile_items = function() return {}, {} end
+    after_test(function() get_available_tile_items = original end)
+  end)
+  after_each(h.reset_mod_state)
+
+  test("leaves the picker closed and gives no tool", function()
+    toggle()
+
+    assert.is_false(state().active)
+    assert.is_nil(frame())
+    assert.is_false(holding_tool())
+  end)
+end)
