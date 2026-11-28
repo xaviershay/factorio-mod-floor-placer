@@ -1,7 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.0
   Features:
-    - While dragging, only the tiles that will be paved are highlighted, instead of every tile. Holding Shift highlights the tiles shift-drag will pave, including those that need an underlay. The cursor shows the selected floor's icon. Inspired by Select and Pave.
+    - The cursor shows the selected floor's icon. While dragging, only the tiles that will be paved are highlighted, instead of every tile. Holding Shift highlights the tiles shift-drag will pave, including those that need an underlay. Inspired by Select and Pave.
   Changes:
     - Shift-drag places underlay ghosts (landfill, ice platform, ...) even if you haven't researched the underlay yet or aren't carrying any.
 ---------------------------------------------------------------------------------------------------
