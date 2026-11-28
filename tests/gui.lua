@@ -360,3 +360,26 @@ describe("opening with a remembered tile that no longer exists", function()
     assert.are_equal(get_available_tile_items()[1], state().selected)
   end)
 end)
+
+describe("dragging with no tile selected", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+  end)
+  after_each(h.reset_mod_state)
+
+  test("does nothing, without an error", function()
+    local surface = h.create_surface("grass-1")
+    state().active = true
+    state().selected = nil
+
+    handle_selected_area({
+      item = "floor-selection-tool",
+      player_index = h.player().index,
+      surface = surface,
+      area = h.area(0, 0, 2, 2),
+    }, false)
+
+    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 2, 2)))
+  end)
+end)

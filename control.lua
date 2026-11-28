@@ -168,6 +168,7 @@ function handle_selected_area(event, underlay)
       local selected = state.selected
       if not selected then
         log_error("No item selected")
+        return
       end
       process_selected_area_with_this_mod(event, selected, underlay)
     end
@@ -828,7 +829,7 @@ function process_selected_area_with_this_mod(event, selected, underlay)
 
   local tile_name = storage.tile_items[selected]
   if not tile_name then
-    log_error("No tile available for item " .. selected)
+    log_error("No tile available for item " .. tostring(selected))
     return
   end
 

@@ -2,6 +2,8 @@
 Version: 0.7.0
   Features:
     - New "Build floor ghosts from inventory" player setting, off by default: walking near floor and landfill ghosts builds them from your inventory, as if placed by hand.
+  Bugfixes:
+    - Fixed a crash when dragging with no tile selected.
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.0
 Date: 2026-11-29
