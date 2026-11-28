@@ -5,6 +5,7 @@ Version: 0.7.0
   Bugfixes:
     - Fixed a crash when dragging with no tile selected.
     - When no tiles can be placed (e.g. other mods hide them all), the shortcut no longer hands out the selection tool without opening the picker.
+    - The tile remembered for a surface is now selected when opening the picker even if no tile is currently selected.
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.0
 Date: 2026-11-29

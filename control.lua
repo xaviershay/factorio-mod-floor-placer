@@ -411,10 +411,12 @@ function show_gui(player)
   -- The tile last used on this surface, else the current selection, else the
   -- first tile, skipping any that are no longer available.
   local new_selected = tile_list[1]
-  for _, candidate in ipairs({state.selected, get_surface_selection(player)}) do
-    if items[candidate] then
-      new_selected = candidate
-    end
+  if items[state.selected] then
+    new_selected = state.selected
+  end
+  local remembered = get_surface_selection(player)
+  if items[remembered] then
+    new_selected = remembered
   end
   
   state.selected = new_selected

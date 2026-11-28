@@ -343,6 +343,23 @@ describe("selection per surface, in remote view", function()
   end)
 end)
 
+describe("opening with no current selection", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+  end)
+  after_each(h.reset_mod_state)
+
+  test("selects the tile remembered for this surface", function()
+    state().selected = nil
+    state().selected_by_surface = { [h.player().surface.index] = "landfill" }
+
+    toggle()
+
+    assert.are_equal("landfill", state().selected)
+  end)
+end)
+
 describe("opening with a remembered tile that no longer exists", function()
   before_each(function()
     h.reset_mod_state()
