@@ -134,6 +134,25 @@ describe("building floor ghosts from inventory", function()
     assert.are_equal(1, count("stone-brick"))
   end)
 
+  test("drops the floor it replaces on the ground when the inventory is full", function()
+    give("concrete", 10)
+    inventory().insert({ name = "iron-plate", count = 100000 })
+    assert.is_false(inventory().can_insert({ name = "stone-brick", count = 1 }), "inventory not full")
+    h.set_tiles(surface, "stone-path", h.area(2, 0, 3, 1))
+    h.pave(surface, h.area(2, 0, 3, 1), "concrete")
+
+    auto_build_floors(h.player())
+
+    assert.are_same({ "concrete" }, tiles(surface, h.area(2, 0, 3, 1)))
+    local dropped = 0
+    for _, entity in pairs(surface.find_entities_filtered({ name = "item-on-ground" })) do
+      if entity.stack.name == "stone-brick" then
+        dropped = dropped + entity.stack.count
+      end
+    end
+    assert.are_equal(1, dropped)
+  end)
+
   test("builds landfill first, then the floor on top of it", function()
     give("concrete", 1)
     give("landfill", 1)

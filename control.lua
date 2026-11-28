@@ -891,17 +891,41 @@ end
 -- inventory as they walk past, as if they placed each one by hand. Useful
 -- before construction robots.
 
+-- Puts the items in `overflow` into `inventory`, dropping whatever doesn't
+-- fit on the ground at `character`, as the game does when mining by hand.
+local function give_or_drop(overflow, inventory, character)
+  for _, item in pairs(overflow.get_contents()) do
+    local inserted = inventory.insert(item)
+    if inserted < item.count then
+      character.surface.spill_item_stack{
+        position = character.position,
+        stack = {name = item.name, count = item.count - inserted, quality = item.quality},
+        enable_looted = true,
+        force = character.force,
+        allow_belts = false,
+      }
+    end
+  end
+  overflow.clear()
+end
+
 -- Builds `ghost` from `inventory` if it has an item that places it, returning
 -- whether it did. Whatever the new tile replaces (e.g. stone path under
--- concrete) goes back into `inventory`.
-local function build_tile_ghost(ghost, inventory)
+-- concrete) goes back into `inventory`, or on the ground if it's full.
+local function build_tile_ghost(ghost, inventory, character)
   for _, item in pairs(ghost.ghost_prototype.items_to_place_this or {}) do
     -- Tiles have no quality, so only normal quality items place them.
     local stack = {name = item.name, count = item.count, quality = "normal"}
     if inventory.get_item_count(stack) >= item.count then
       local removed = inventory.remove(stack)
-      if removed == item.count and ghost.revive({overflow = inventory, raise_revive = true}) then
-        return true
+      if removed == item.count then
+        local overflow = game.create_inventory(8)
+        local built = ghost.revive({overflow = overflow, raise_revive = true})
+        give_or_drop(overflow, inventory, character)
+        overflow.destroy()
+        if built then
+          return true
+        end
       end
       if removed > 0 then
         inventory.insert({name = item.name, count = removed, quality = "normal"})
@@ -951,11 +975,11 @@ function auto_build_floors(player)
     end
   end
   for _, ghost in ipairs(foundations) do
-    build_tile_ghost(ghost, inventory)
+    build_tile_ghost(ghost, inventory, character)
   end
   for _, ghost in ipairs(floors) do
     if ghost.valid and not waiting_on_foundation(ghost) then
-      build_tile_ghost(ghost, inventory)
+      build_tile_ghost(ghost, inventory, character)
     end
   end
 end
