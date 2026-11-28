@@ -119,6 +119,21 @@ describe("underlay", function()
     assert.are_same({}, h.ghosts(surface, h.area(0, 0, 1, 1)))
   end)
 
+  test("uses an unresearched underlay the player is carrying", function()
+    h.set_recipes({ ["ice-platform"] = false })
+    local player = h.player()
+    player.insert({ name = "ice-platform", count = 1 })
+    after_test(function() player.remove_item({ name = "ice-platform", count = 1 }) end)
+    local surface = h.create_surface("ammoniacal-ocean")
+
+    h.pave(surface, h.area(0, 0, 1, 1), "concrete", { underlay = true })
+
+    assert.are_same({
+      { x = 0, y = 0, name = "concrete" },
+      { x = 0, y = 0, name = "ice-platform" },
+    }, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+
   test("does not add an underlay without the underlay option", function()
     local surface = h.create_surface("ammoniacal-ocean")
 

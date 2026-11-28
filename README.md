@@ -6,7 +6,7 @@ Place floor and landfill ghosts by dragging a selection.
 
 Ghosts are only placed where you could place the tile by hand.
 
-Hold Shift while dragging to also place an underlay where the chosen floor can't go directly: landfill on water, ice platform on Aquilo's ocean, foundation on lava, and so on. The most specific underlay you have researched is used.
+Hold Shift while dragging to also place an underlay where the chosen floor can't go directly: landfill on water, ice platform on Aquilo's ocean, foundation on lava, and so on. The most specific underlay you have researched or are carrying is used.
 
 Toggle, next tile, and previous tile keybinds are available, though are unbound by default.
 

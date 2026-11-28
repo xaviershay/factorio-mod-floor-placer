@@ -555,9 +555,14 @@ function get_item_recipes()
   return item_recipes
 end
 
--- Whether `force` can currently make `item_name`: some recipe producing it is
--- enabled. Items no recipe produces are assumed obtainable some other way.
-function is_item_available(item_name, force)
+-- Whether `item_name` can currently be obtained: `player` is carrying some
+-- (their personal roboport builds from their inventory), or `force` can make
+-- it, because some recipe producing it is enabled. Items no recipe produces
+-- are assumed obtainable some other way. `player` may be nil.
+function is_item_available(item_name, force, player)
+  if player and player.valid and player.get_item_count(item_name) > 0 then
+    return true
+  end
   local recipes = get_item_recipes()[item_name]
   if not recipes then
     return true
@@ -621,7 +626,7 @@ end
 function place_underlay(surface, position, tile_name, force, player, only)
   for _, candidate in ipairs(get_underlay_candidates()) do
     if (not only or candidate.tile == only)
-        and is_item_available(candidate.item, force)
+        and is_item_available(candidate.item, force, player)
         and can_place_tile_ghost(surface, position, candidate.tile, force) then
       local ghost = surface.create_entity {
         name = "tile-ghost",
