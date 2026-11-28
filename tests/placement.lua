@@ -191,6 +191,61 @@ describe("placing landfill", function()
   end)
 end)
 
+-- Mod portal report "Shallow water fill also?": marshland (shallow and muddy
+-- water) couldn't be filled. These count as water: landfill goes on them, and
+-- floors need landfill underneath.
+describe("shallow water and marsh", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.set_recipes({ ["landfill"] = true })
+  end)
+
+  test.each({
+    { on = "water-shallow" },
+    { on = "water-mud" },
+  })("places landfill on $on", function(c)
+    local surface = h.create_surface(c.on)
+
+    h.pave(surface, h.area(0, 0, 2, 2), "landfill")
+
+    local ghosts = h.ghosts(surface, h.area(0, 0, 2, 2))
+    assert.are_equal(4, #ghosts)
+    for _, ghost in ipairs(ghosts) do
+      assert.are_equal("landfill", ghost.name)
+    end
+  end)
+
+  test.each({
+    { on = "water-shallow" },
+    { on = "water-mud" },
+  })("does not place a floor directly on $on", function(c)
+    local surface = h.create_surface(c.on)
+
+    h.pave(surface, h.area(0, 0, 2, 2), "concrete")
+
+    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 2, 2)))
+  end)
+
+  test("shift-drag paves a whole marsh, with landfill under the water", function()
+    local surface = h.create_surface("grass-1")
+    h.set_tiles(surface, "water-mud", h.area(1, 0, 2, 1))
+    h.set_tiles(surface, "water-shallow", h.area(2, 0, 3, 1))
+    h.set_tiles(surface, "water", h.area(3, 0, 4, 1))
+
+    h.pave(surface, h.area(0, 0, 4, 1), "concrete", { underlay = true })
+
+    assert.are_same({
+      { x = 0, y = 0, name = "concrete" },
+      { x = 1, y = 0, name = "concrete" },
+      { x = 1, y = 0, name = "landfill" },
+      { x = 2, y = 0, name = "concrete" },
+      { x = 2, y = 0, name = "landfill" },
+      { x = 3, y = 0, name = "concrete" },
+      { x = 3, y = 0, name = "landfill" },
+    }, h.ghosts(surface, h.area(0, 0, 4, 1)))
+  end)
+end)
+
 describe("existing ghosts", function()
   before_each(h.reset_mod_state)
 
