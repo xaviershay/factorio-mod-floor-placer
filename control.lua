@@ -215,7 +215,10 @@ end)
 
 script.on_event(defines.events.on_gui_location_changed, function(event)
     local element = event.element
-    
+    if not (element and element.valid) then
+      return
+    end
+
     if element.name == "floor_item_picker_frame" then
       get_player_state(game.get_player(event.player_index)).gui_location = element.location
     end
@@ -251,12 +254,24 @@ function get_available_tile_items()
   return tile_list, item_to_tile
 end
 
+-- The table of tile buttons in `player`'s picker, or nil if it isn't open.
+function get_tile_selector(player)
+  local frame = player.gui.screen.floor_item_picker_frame
+  if not (frame and frame.valid) then return nil end
+  local inner = frame.inner_frame
+  local scroll = inner and inner.valid and inner.tile_scroll_pane
+  local selector = scroll and scroll.valid and scroll.tile_selector
+  if selector and selector.valid then
+    return selector
+  end
+  return nil
+end
+
 function update_gui_selection(player, selected_item)
   get_player_state(player).selected = selected_item
-  
-  local frame = player.gui.screen.floor_item_picker_frame
-  if frame and frame.valid then
-    local selector = frame.inner_frame.tile_selector
+
+  local selector = get_tile_selector(player)
+  if selector then
     for _, option_name in pairs(selector.children_names) do
       local item_name = string.sub(option_name, string.len(prefix) + 1)
       if item_name == selected_item then
@@ -305,6 +320,9 @@ function cycle_tile(player, direction)
   local new_selected = tile_list[current_index]
   update_gui_selection(player, new_selected)
 end
+
+-- Space Age has 13 placeable tile items, so they fit in a single row.
+TILE_SELECTOR_COLUMNS = 13
 
 function show_gui(player)
   local tile_list, items = get_available_tile_items()
@@ -391,14 +409,6 @@ function show_gui(player)
     }
     close_button.style.height = 24
     close_button.style.width = 24
-  --frame.auto_center = true
-  player.opened = frame
-  --local label = frame.add {
-  --    type = "label",
-  --    caption = "Check it out a frame",            
-  --}
-  --label.style.maximal_width = 300
-  --label.style.single_line = false
 
   local innerFrame = frame.add {
       type = "frame",
@@ -407,11 +417,22 @@ function show_gui(player)
       style="inside_shallow_frame",
   }
 
-  -- innerFrame.add {type = "line"}
-  local flow = innerFrame.add {
-      type = "flow",
-      direction = "horizontal",
-      name = "tile_selector"
+  -- A grid of tile buttons that scrolls vertically, so mods adding many tiles
+  -- (e.g. Dectorio) don't make the window too wide to use.
+  local scroll_pane = innerFrame.add {
+      type = "scroll-pane",
+      name = "tile_scroll_pane",
+      horizontal_scroll_policy = "never",
+      vertical_scroll_policy = "auto",
+  }
+  scroll_pane.style.maximal_height = 300
+  scroll_pane.style.minimal_width = 400
+  scroll_pane.style.padding = 4
+
+  local tile_selector = scroll_pane.add {
+      type = "table",
+      name = "tile_selector",
+      column_count = TILE_SELECTOR_COLUMNS,
   }
 
   for item_name, _ in pairs(items) do
@@ -420,7 +441,7 @@ function show_gui(player)
         style = "slot_sized_button_pressed"
     end
 
-    local button = flow.add {
+    local button = tile_selector.add {
       type = "choose-elem-button",
       name = "floor_item_picker_button_" .. item_name,
       elem_type = "item",
@@ -429,6 +450,8 @@ function show_gui(player)
     }
     button.locked = true
   end
+
+  player.opened = frame
 end
 
 -- Calculate the total number of tiles in an area

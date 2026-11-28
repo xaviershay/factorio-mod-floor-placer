@@ -58,7 +58,31 @@ describe("shortcut", function()
     toggle()
 
     local tile_list = get_available_tile_items()
-    assert.are_equal(#tile_list, #frame().inner_frame.tile_selector.children)
+    assert.are_equal(#tile_list, #get_tile_selector(h.player()).children)
+  end)
+
+  -- Issue #1: with many tiles (e.g. Dectorio) a single row was too wide.
+  test("lays tile buttons out in a scrolling grid", function()
+    toggle()
+
+    local selector = get_tile_selector(h.player())
+    assert.are_equal("table", selector.type)
+    assert.are_equal(TILE_SELECTOR_COLUMNS, selector.column_count)
+    local scroll = selector.parent
+    assert.are_equal("scroll-pane", scroll.type)
+    assert.are_equal("never", scroll.horizontal_scroll_policy)
+  end)
+
+  test("fits Space Age's tile items in a single row", function()
+    toggle()
+
+    assert.is_true(#get_tile_selector(h.player()).children <= TILE_SELECTOR_COLUMNS)
+  end)
+
+  test("is the player's opened GUI once built", function()
+    toggle()
+
+    assert.are_equal(frame(), h.player().opened)
   end)
 
   test("remembers the selected item between toggles", function()
@@ -69,7 +93,7 @@ describe("shortcut", function()
     toggle()
 
     assert.are_equal("landfill", state().selected)
-    local button = frame().inner_frame.tile_selector["floor_item_picker_button_landfill"]
+    local button = get_tile_selector(h.player())["floor_item_picker_button_landfill"]
     assert.are_equal("slot_sized_button_pressed", button.style.name)
   end)
 end)
@@ -104,7 +128,7 @@ describe("cycling tiles", function()
 
     cycle_tile(h.player(), 1)
 
-    local selector = frame().inner_frame.tile_selector
+    local selector = get_tile_selector(h.player())
     assert.are_equal("slot_sized_button",
       selector["floor_item_picker_button_" .. tile_list[1]].style.name)
     assert.are_equal("slot_sized_button_pressed",

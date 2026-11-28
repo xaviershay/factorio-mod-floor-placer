@@ -1,6 +1,7 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.5.0
   Features:
+    - The tile picker shows tiles in a grid that scrolls, so it stays usable with mods that add many tiles, such as Dectorio. Thanks Hoochie63.
     - Shift-drag to also place an underlay (landfill, ice platform, foundation, ...) where the chosen floor can't be placed directly, e.g. concrete on Aquilo's ocean. Uses underlays you have researched or are carrying. Soils that plants grow on, such as Gleba's artificial soils, are never used as underlays.
   Changes:
     - Requires Factorio 2.1.
