@@ -9,6 +9,10 @@ if [ -z "$VERSION" ]; then
   exit 1
 fi
 
+# Package the repo this script is in, wherever it's run from. The zip is
+# put in the repo root.
+cd "$(dirname "$0")/.."
+
 MODNAME="floor-placer_$VERSION"
 BUILDDIR="/tmp/$MODNAME"
 ORIGINAL_DIR=$(pwd)
