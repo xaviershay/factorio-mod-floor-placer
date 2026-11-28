@@ -134,6 +134,29 @@ describe("underlay", function()
     }, h.ghosts(surface, h.area(0, 0, 1, 1)))
   end)
 
+  -- Soils are for farming; landfill is the underlay for building on wetland.
+  test.each({
+    { on = "wetland-yumako" },
+    { on = "wetland-jellynut" },
+    { on = "wetland-light-green-slime" },
+    { on = "wetland-pink-tentacle" },
+  })("uses landfill, not artificial or overgrowth soil, on $on", function(c)
+    h.set_recipes({
+      ["artificial-yumako-soil"] = true,
+      ["artificial-jellynut-soil"] = true,
+      ["overgrowth-yumako-soil"] = true,
+      ["overgrowth-jellynut-soil"] = true,
+    })
+    local surface = h.create_surface(c.on)
+
+    h.pave(surface, h.area(0, 0, 1, 1), "concrete", { underlay = true })
+
+    assert.are_same({
+      { x = 0, y = 0, name = "concrete" },
+      { x = 0, y = 0, name = "landfill" },
+    }, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+
   test("does not add an underlay without the underlay option", function()
     local surface = h.create_surface("ammoniacal-ocean")
 

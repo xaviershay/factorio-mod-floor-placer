@@ -576,18 +576,38 @@ function is_item_available(item_name, force, player)
   return false
 end
 
+-- Names of tiles some plant needs to grow on (e.g. Gleba's soils). These are
+-- for farming, so they aren't used as underlays even though they are
+-- foundation tiles.
+function get_plant_tiles()
+  local tiles = {}
+  for _, plant in pairs(prototypes.get_entity_filtered{{filter = "type", type = "plant"}}) do
+    local autoplace = plant.autoplace_specification
+    if autoplace and autoplace.tile_restriction then
+      for _, restriction in pairs(autoplace.tile_restriction) do
+        if restriction.first then
+          tiles[restriction.first] = true
+        end
+      end
+    end
+  end
+  return tiles
+end
+
 -- Items that place a foundation tile (landfill, ice platform, foundation,
 -- ...), most specific first: an item restricted to fewer tiles is assumed to
 -- be the cheap, purpose-built option (landfill before foundation). Ties
--- break by name so the choice is deterministic.
+-- break by name so the choice is deterministic. Soils plants grow on are
+-- left out (see get_plant_tiles).
 local underlay_candidates
 
 function get_underlay_candidates()
   if not underlay_candidates then
     underlay_candidates = {}
+    local plant_tiles = get_plant_tiles()
     for item_name, item in pairs(prototypes.item) do
       local result = item.place_as_tile_result
-      if result and result.result.is_foundation then
+      if result and result.result.is_foundation and not plant_tiles[result.result.name] then
         local condition = result.tile_condition
         table.insert(underlay_candidates, {
           item = item_name,
