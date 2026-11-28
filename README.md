@@ -46,9 +46,14 @@ Package and release using the "publish" command provided by FMTK .. though it's
 not working for me at the moment (issue:
 https://github.com/justarandomgeek/vscode-factoriomod-debug/issues/158).
 
-Current terrible release by hand process:
+Release process:
 
 * Bump version number in `info.json`
-* Edit `changelog.txt` to taste
-* `bin/prepare-release $VERSION`
-* Upload directly to mod portal
+* Edit `changelog.txt` to taste, including a `Date:` line
+* Commit, then tag the commit with the version and push the tag (e.g.
+  `git tag -a 0.5.0 -m 0.5.0 && git push origin 0.5.0`). The Publish workflow
+  builds the zip with `bin/prepare-release` and uploads it to the mod portal.
+  It needs a `FACTORIO_API_KEY` repository secret: an API key with the
+  "ModPortal: Upload Mods" usage from https://factorio.com/profile.
+* To release by hand instead, run `bin/prepare-release $VERSION` and upload
+  the zip to the mod portal.

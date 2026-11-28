@@ -1,15 +1,68 @@
+# Publishes a release to the Factorio mod portal when a version tag (e.g.
+# 0.5.0) is pushed. The tag must match the version in info.json.
+#
+# Needs a FACTORIO_API_KEY repository secret: an API key with the
+# "ModPortal: Upload Mods" usage, created at https://factorio.com/profile.
+# Uses the mod portal's upload API: https://wiki.factorio.com/Mod_upload_API
+name: Publish
+
 on:
   push:
     tags:
-      - '*'
-name: Publish
+      - '*.*.*'
+
 jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@main
-    - name: Publish Mod
-      uses: shanemadden/factorio-mod-portal-publish@stable
-      env:
-        FACTORIO_PASSWORD: ${{ secrets.FACTORIO_PASSWORD }}
-        FACTORIO_USER: ${{ secrets.FACTORIO_USER }}
+      - uses: actions/checkout@v4
+
+      - name: Check the tag matches info.json
+        run: |
+          VERSION=$(jq -r .version info.json)
+          if [ "$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match info.json version $VERSION"
+            exit 1
+          fi
+
+      - name: Build the release zip
+        run: bash bin/prepare-release "$GITHUB_REF_NAME"
+
+      - name: Upload to the mod portal
+        env:
+          FACTORIO_API_KEY: ${{ secrets.FACTORIO_API_KEY }}
+        run: |
+          set -euo pipefail
+          NAME=$(jq -r .name info.json)
+          VERSION="$GITHUB_REF_NAME"
+          ZIP="${NAME}_${VERSION}.zip"
+
+          if [ -z "$FACTORIO_API_KEY" ]; then
+            echo "::error::The FACTORIO_API_KEY secret isn't set"
+            exit 1
+          fi
+
+          # Re-running the workflow for a version that's already published is
+          # a no-op rather than an error.
+          if curl -sS "https://mods.factorio.com/api/mods/$NAME" \
+              | jq -e --arg v "$VERSION" '.releases[]? | select(.version == $v)' > /dev/null; then
+            echo "$NAME $VERSION is already on the mod portal, nothing to do"
+            exit 0
+          fi
+
+          INIT=$(curl -sS -X POST \
+            -H "Authorization: Bearer $FACTORIO_API_KEY" \
+            -F "mod=$NAME" \
+            https://mods.factorio.com/api/v2/mods/releases/init_upload)
+          if echo "$INIT" | jq -e '.error' > /dev/null; then
+            echo "::error::init_upload failed: $(echo "$INIT" | jq -r '"\(.error): \(.message)"')"
+            exit 1
+          fi
+          UPLOAD_URL=$(echo "$INIT" | jq -r .upload_url)
+
+          RESULT=$(curl -sS -X POST -F "file=@$ZIP" "$UPLOAD_URL")
+          if ! echo "$RESULT" | jq -e '.success == true' > /dev/null; then
+            echo "::error::Upload failed: $(echo "$RESULT" | jq -r '"\(.error // "unknown"): \(.message // .)"')"
+            exit 1
+          fi
+          echo "Published $ZIP to the mod portal"
