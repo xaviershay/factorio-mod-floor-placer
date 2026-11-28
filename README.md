@@ -50,8 +50,9 @@ Release process:
 
 * Bump version number in `info.json`
 * Edit `changelog.txt` to taste, including a `Date:` line
-* Commit, then tag the commit with the version and push the tag (e.g.
-  `git tag -a 0.5.0 -m 0.5.0 && git push origin 0.5.0`). The Publish workflow
+* Commit to `main`, then run `bin/tag-release $VERSION`. It checks that
+  `info.json` and `changelog.txt` match the version, then pushes `main` and
+  pushes an annotated tag for the version. The Publish workflow
   builds the zip with `bin/prepare-release` and uploads it to the mod portal.
   It needs a `FACTORIO_API_KEY` repository secret: an API key with the
   "ModPortal: Upload Mods" usage from https://factorio.com/profile.

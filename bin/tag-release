@@ -1,0 +1,67 @@
+#!/bin/bash
+# Tags the current commit on main as a release and pushes it, which starts
+# the Publish workflow (.github/workflows/publish.yml).
+#
+# Usage: bin/tag-release 0.6.0
+
+set -euo pipefail
+
+VERSION=${1:-}
+
+fail() {
+  echo "Error: $*" >&2
+  exit 1
+}
+
+if [ -z "$VERSION" ] || [ $# -ne 1 ]; then
+  fail "usage: $0 <version>, e.g. $0 0.6.0"
+fi
+if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  fail "version must look like 1.2.3, got '$VERSION'"
+fi
+
+cd "$(dirname "$0")/.."
+
+# a) info.json has this version.
+INFO_VERSION=$(sed -n 's/^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' info.json)
+if [ "$INFO_VERSION" != "$VERSION" ]; then
+  fail "info.json has version '$INFO_VERSION', not $VERSION"
+fi
+
+# b) changelog.txt has an entry for this version, with a date (see README).
+ENTRY=$(awk -v v="Version: $VERSION" '
+  $0 == v { found = 1; next }
+  found && /^Version: / { exit }
+  found { print }
+' changelog.txt)
+if ! grep -qx "Version: $VERSION" changelog.txt; then
+  fail "changelog.txt has no 'Version: $VERSION' entry"
+fi
+if ! grep -q "^Date: " <<<"$ENTRY"; then
+  fail "the changelog.txt entry for $VERSION has no 'Date:' line"
+fi
+
+# c) Tag and push, from an up to date, clean main.
+BRANCH=$(git rev-parse --abbrev-ref HEAD)
+if [ "$BRANCH" != "main" ]; then
+  fail "on branch '$BRANCH', releases are tagged from main"
+fi
+if [ -n "$(git status --porcelain)" ]; then
+  fail "working tree has uncommitted changes"
+fi
+if git rev-parse -q --verify "refs/tags/$VERSION" >/dev/null; then
+  fail "tag $VERSION already exists locally"
+fi
+
+git fetch origin main --tags
+if git ls-remote --exit-code --tags origin "refs/tags/$VERSION" >/dev/null; then
+  fail "tag $VERSION already exists on origin"
+fi
+if ! git merge-base --is-ancestor origin/main HEAD; then
+  fail "main is behind origin/main; pull first"
+fi
+
+set -x
+git push origin main
+git tag -a "$VERSION" -m "$VERSION"
+git push origin "$VERSION"
