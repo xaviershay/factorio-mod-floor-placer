@@ -916,14 +916,17 @@ end
 function auto_build_floors(player)
   if not (player and player.valid and player.character) then return end
   if not settings.get_player_settings(player)["floor-placer-auto-build"].value then return end
-  local inventory = player.get_main_inventory()
+  -- The character, not the player: in remote view the player's surface and
+  -- position are the camera's.
+  local character = player.character
+  local inventory = character.get_inventory(defines.inventory.character_main)
   if not inventory then return end
 
-  local ghosts = player.surface.find_entities_filtered{
+  local ghosts = character.surface.find_entities_filtered{
     type = "tile-ghost",
-    force = player.force,
-    position = player.position,
-    radius = player.build_distance,
+    force = character.force,
+    position = character.position,
+    radius = character.build_distance,
   }
   if #ghosts == 0 then return end
 

@@ -5,7 +5,7 @@ local h = require("tests.helpers")
 local SETTING = "floor-placer-auto-build"
 
 local function inventory()
-  return h.player().get_main_inventory()
+  return h.player().character.get_inventory(defines.inventory.character_main)
 end
 
 -- Gives the test player a known, empty inventory, restoring the original
@@ -179,6 +179,24 @@ describe("building floor ghosts from inventory", function()
 
     assert.are_same({ "grass-1" }, tiles(surface, h.area(2, 0, 3, 1)))
     assert.are_equal(1, count("concrete"))
+  end)
+
+  test("builds around the character, not the remote view camera", function()
+    give("concrete", 10)
+    h.place_ghost(surface, { 30, 0 }, "concrete")
+    h.place_ghost(surface, { 2, 0 }, "concrete")
+    local player = h.player()
+    player.set_controller({ type = defines.controllers.remote, surface = surface, position = { 30.5, 0.5 } })
+    after_test(function()
+      if player.controller_type == defines.controllers.remote then
+        player.exit_remote_view()
+      end
+    end)
+
+    auto_build_floors(player)
+
+    assert.are_same({ "grass-1" }, tiles(surface, h.area(30, 0, 31, 1)))
+    assert.are_same({ "concrete" }, tiles(surface, h.area(2, 0, 3, 1)))
   end)
 
   test("happens when the player moves", function()
