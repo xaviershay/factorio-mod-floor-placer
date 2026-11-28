@@ -49,6 +49,14 @@ for tool in curl python3; do
   command -v "$tool" >/dev/null || fail "$tool is needed to follow the Publish workflow"
 done
 
+# owner/repo, from origin's URL: git@github.com:owner/repo.git,
+# ssh://git@github.com/owner/repo.git or https://github.com/owner/repo.git.
+ORIGIN=$(git remote get-url origin)
+REPO=$(sed -E 's#^(ssh://)?([^@/]+@)?github\.com[:/]##; s#^https?://([^@/]+@)?github\.com/##; s#\.git$##; s#/$##' <<<"$ORIGIN")
+if ! [[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+  fail "can't work out the GitHub repository from origin '$ORIGIN'"
+fi
+
 # c) Tag and push, from an up to date, clean main.
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$BRANCH" != "main" ]; then
@@ -69,8 +77,6 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
   fail "main is behind origin/main; pull first"
 fi
 
-# owner/repo, from an ssh or https origin URL.
-REPO=$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
 COMMIT=$(git rev-parse HEAD)
 
 set -x
