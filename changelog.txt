@@ -1,5 +1,6 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.6.0
+Date: 2026-11-29
   Features:
     - The cursor shows the selected floor's icon. While dragging, only the tiles that will be paved are highlighted, instead of every tile. Holding Shift highlights the tiles shift-drag will pave, including those that need an underlay. Inspired by Select and Pave.
   Changes:
