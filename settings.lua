@@ -7,5 +7,12 @@ data:extend({
     minimum_value = 1,
     maximum_value = nil,
     order = "a"
+  },
+  {
+    type = "bool-setting",
+    name = "floor-placer-auto-build",
+    setting_type = "runtime-per-user",
+    default_value = false,
+    order = "b"
   }
 })

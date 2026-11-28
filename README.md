@@ -8,6 +8,8 @@ Ghosts are only placed where you could place the tile by hand.
 
 Hold Shift while dragging to also place an underlay where the chosen floor can't go directly: landfill on water, ice platform on Aquilo's ocean, foundation on lava, and so on. The most specific underlay is used, even if you haven't researched it yet.
 
+Turn on the "Build floor ghosts from inventory" mod setting to build tile ghosts from your inventory as you walk near them, before you have construction robots. It's off by default.
+
 Toggle, next tile, and previous tile keybinds are available, though are unbound by default.
 
 Tune the performance of placing large areas using the Max Tiles Per Tick mod setting. A higher number will place slower for less UPS impact.
@@ -24,7 +26,6 @@ It should "just work" with mods that add other blueprintable tiles, such as Spac
 * Integrate with undo/redo.
 * Make an icon.
 * Consider using item icon in selection tool, so it looks similar to placing tiles normally.
-* Option to auto-place tile ghosts when you walk over them.
 * Code cleanup.
 
 ## Development

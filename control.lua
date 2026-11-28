@@ -879,6 +879,77 @@ function pave_area(args)
   end
 end
 
+-- Optional (the floor-placer-auto-build per-player setting, off by default):
+-- tile ghosts within a player's build distance are built from their
+-- inventory as they walk past, as if they placed each one by hand. Useful
+-- before construction robots.
+
+-- Builds `ghost` from `inventory` if it has an item that places it, returning
+-- whether it did. Whatever the new tile replaces (e.g. stone path under
+-- concrete) goes back into `inventory`.
+local function build_tile_ghost(ghost, inventory)
+  for _, item in pairs(ghost.ghost_prototype.items_to_place_this or {}) do
+    if inventory.get_item_count(item.name) >= item.count then
+      inventory.remove({name = item.name, count = item.count})
+      if ghost.revive({overflow = inventory, raise_revive = true}) then
+        return true
+      end
+      inventory.insert({name = item.name, count = item.count})
+      return false
+    end
+  end
+  return false
+end
+
+-- Whether a foundation ghost (e.g. landfill) is waiting to be built under
+-- the floor ghost `ghost`, which can't go in until it is.
+local function waiting_on_foundation(ghost)
+  local tile = ghost.surface.get_tile(ghost.position.x, ghost.position.y)
+  for _, other in pairs(tile.get_tile_ghosts(ghost.force)) do
+    if other ~= ghost and other.ghost_prototype.is_foundation then
+      return true
+    end
+  end
+  return false
+end
+
+function auto_build_floors(player)
+  if not (player and player.valid and player.character) then return end
+  if not settings.get_player_settings(player)["floor-placer-auto-build"].value then return end
+  local inventory = player.get_main_inventory()
+  if not inventory then return end
+
+  local ghosts = player.surface.find_entities_filtered{
+    type = "tile-ghost",
+    force = player.force,
+    position = player.position,
+    radius = player.build_distance,
+  }
+  if #ghosts == 0 then return end
+
+  -- Foundations first, so floors planned on top of them can go in too.
+  local foundations, floors = {}, {}
+  for _, ghost in pairs(ghosts) do
+    if ghost.ghost_prototype.is_foundation then
+      table.insert(foundations, ghost)
+    else
+      table.insert(floors, ghost)
+    end
+  end
+  for _, ghost in ipairs(foundations) do
+    build_tile_ghost(ghost, inventory)
+  end
+  for _, ghost in ipairs(floors) do
+    if ghost.valid and not waiting_on_foundation(ghost) then
+      build_tile_ghost(ghost, inventory)
+    end
+  end
+end
+
+script.on_event(defines.events.on_player_changed_position, function(event)
+  auto_build_floors(game.get_player(event.player_index))
+end)
+
 if script.active_mods["factorio-test"] then
   require("tests/dev")
   require("__factorio-test__/init")({
@@ -886,6 +957,7 @@ if script.active_mods["factorio-test"] then
     "tests/queue",
     "tests/gui",
     "tests/tools",
+    "tests/auto_build",
     "tests/space_age",
     "tests/dev_test",
   }, { load_luassert = true })
