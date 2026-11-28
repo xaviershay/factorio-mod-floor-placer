@@ -1,8 +1,12 @@
 #!/bin/bash
 # Tags the current commit on main as a release and pushes it, which starts
-# the Publish workflow (.github/workflows/publish.yml).
+# the Publish workflow (.github/workflows/publish.yml), then waits for that
+# workflow to finish. Exits non-zero if it fails.
 #
 # Usage: bin/tag-release 0.6.0
+#
+# Needs curl and python3. The workflow is followed through GitHub's public
+# API; set GITHUB_TOKEN to use a token (for a higher rate limit).
 
 set -euo pipefail
 
@@ -41,6 +45,10 @@ if ! grep -q "^Date: " <<<"$ENTRY"; then
   fail "the changelog.txt entry for $VERSION has no 'Date:' line"
 fi
 
+for tool in curl python3; do
+  command -v "$tool" >/dev/null || fail "$tool is needed to follow the Publish workflow"
+done
+
 # c) Tag and push, from an up to date, clean main.
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$BRANCH" != "main" ]; then
@@ -61,7 +69,65 @@ if ! git merge-base --is-ancestor origin/main HEAD; then
   fail "main is behind origin/main; pull first"
 fi
 
+# owner/repo, from an ssh or https origin URL.
+REPO=$(git remote get-url origin | sed -E 's#^(git@github\.com:|https://github\.com/)##; s#\.git$##')
+COMMIT=$(git rev-parse HEAD)
+
 set -x
 git push origin main
 git tag -a "$VERSION" -m "$VERSION"
 git push origin "$VERSION"
+set +x
+
+api() {
+  local auth=()
+  if [ -n "${GITHUB_TOKEN:-}" ]; then
+    auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+  fi
+  curl -fsS "${auth[@]}" -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/$1"
+}
+
+# Prints fields of a run as "id status conclusion url". With a run id, that
+# run; otherwise the newest Publish run for this tag and commit, if any.
+run_info() {
+  python3 -c '
+import json, sys
+data = json.load(sys.stdin)
+runs = data.get("workflow_runs", [data])
+for run in runs:
+    if run.get("head_branch") == sys.argv[1] and run.get("head_sha") == sys.argv[2]:
+        print(run["id"], run["status"], run.get("conclusion") or "-", run["html_url"])
+        break
+' "$VERSION" "$COMMIT"
+}
+
+echo "Waiting for the Publish workflow to start..."
+RUN=""
+for _ in $(seq 1 24); do
+  RUN=$(api "actions/workflows/publish.yml/runs?event=push&per_page=10" | run_info) || true
+  [ -n "$RUN" ] && break
+  sleep 5
+done
+if [ -z "$RUN" ]; then
+  fail "no Publish run started for $VERSION; check https://github.com/$REPO/actions"
+fi
+
+read -r RUN_ID STATUS CONCLUSION URL <<<"$RUN"
+echo "Publish workflow: $URL"
+
+LAST=""
+while [ "$STATUS" != "completed" ]; do
+  if [ "$STATUS" != "$LAST" ]; then
+    echo "  $STATUS..."
+    LAST=$STATUS
+  fi
+  sleep 10
+  # A failed poll (e.g. a network blip) just tries again next time.
+  RUN=$(api "actions/runs/$RUN_ID" | run_info) || continue
+  [ -n "$RUN" ] && read -r RUN_ID STATUS CONCLUSION URL <<<"$RUN"
+done
+
+if [ "$CONCLUSION" != "success" ]; then
+  fail "Publish workflow finished with '$CONCLUSION': $URL"
+fi
+echo "Published $VERSION: $URL"
