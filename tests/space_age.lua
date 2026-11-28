@@ -294,15 +294,39 @@ end)
 describe("frozen tiles", function()
   before_each(h.reset_mod_state)
 
-  -- Re-placing a tile over its own frozen variant just thaws it, and it
-  -- freezes again without a heat source.
-  test.each({
-    { frozen = "frozen-concrete", tile = "concrete" },
-    { frozen = "frozen-refined-concrete", tile = "refined-concrete" },
-    { frozen = "frozen-stone-path", tile = "stone-path" },
-    { frozen = "frozen-hazard-concrete-left", tile = "hazard-concrete-left" },
-  })("does not re-pave $frozen with $tile", function(c)
+  -- Mod portal report "Frozen Tiles": dragging a floor over its own frozen
+  -- variant created ghosts that robots then built, wasting items. Re-placing
+  -- just thaws the tile, and it freezes again without a heat source.
+  local frozen_cases = {}
+  for name, tile in pairs(prototypes.tile) do
+    if tile.thawed_variant and tile.thawed_variant.items_to_place_this then
+      table.insert(frozen_cases, { frozen = name, tile = tile.thawed_variant.name })
+    end
+  end
+  table.sort(frozen_cases, function(a, b) return a.frozen < b.frozen end)
+
+  test("covers Space Age's frozen floors", function()
+    -- Guards against the list above silently coming out empty.
+    assert.is_true(#frozen_cases >= 7, "only " .. #frozen_cases .. " frozen floors found")
+  end)
+
+  test.each(frozen_cases)("does not re-pave $frozen with $tile", function(c)
     local surface = h.create_surface(c.frozen)
+
+    h.pave(surface, h.area(0, 0, 2, 1), c.tile)
+
+    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 2, 1)))
+  end)
+
+  -- The hazard concrete items always place the "left" tile, so dragging them
+  -- over the "right" tile (frozen or not) is the same item to the player.
+  test.each({
+    { existing = "frozen-hazard-concrete-right", tile = "hazard-concrete-left" },
+    { existing = "frozen-refined-hazard-concrete-right", tile = "refined-hazard-concrete-left" },
+    { existing = "hazard-concrete-right", tile = "hazard-concrete-left" },
+    { existing = "refined-hazard-concrete-right", tile = "refined-hazard-concrete-left" },
+  })("does not re-pave $existing with $tile, which the same item places", function(c)
+    local surface = h.create_surface(c.existing)
 
     h.pave(surface, h.area(0, 0, 2, 1), c.tile)
 

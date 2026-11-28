@@ -11,6 +11,7 @@ Version: 0.5.0
     - The tile picker no longer shows hidden tiles from other mods, such as T.H.U.D.'s "Landing Preview".
     - Only place ghosts that could be placed by hand, using the game's own placement rules. Fixes space platform foundation being placed on planets, and foundation on Aquilo's ocean, where robots could never build them.
     - Platform foundation is no longer placed in the space that thrusters and asteroid collectors need to keep empty.
+    - Dragging a floor over tiles it already placed, including frozen ones, no longer creates ghosts that waste items. This also covers hazard concrete laid in either direction.
     - Existing ghosts are no longer removed when the new tile can't be placed there.
     - Placing a large area no longer stops if the game is saved and loaded part way through, which also stopped any later large areas from being placed.
     - Fixed a crash when a surface was deleted, forces were merged or a player left while a large area was being placed.

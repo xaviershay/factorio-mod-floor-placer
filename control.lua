@@ -719,6 +719,30 @@ function place_underlay(surface, position, tile_name, force, player, only)
   return nil
 end
 
+-- Whether `existing` (a tile prototype) already counts as `placing` (the tile
+-- prototype being placed): the same tile, a tile the same item places (e.g.
+-- hazard concrete's "right" variant, since the item always places "left"), or
+-- a frozen variant of either. Re-placing any of these would only spend an
+-- item to thaw the tile (which refreezes without heating) or flip stripes.
+function is_already_paved(existing, placing)
+  local placing_items = {}
+  for _, item in pairs(placing.items_to_place_this or {}) do
+    placing_items[item.name] = true
+  end
+  local function matches(tile)
+    if tile.name == placing.name then
+      return true
+    end
+    for _, item in pairs(tile.items_to_place_this or {}) do
+      if placing_items[item.name] then
+        return true
+      end
+    end
+    return false
+  end
+  return matches(existing) or (existing.thawed_variant ~= nil and matches(existing.thawed_variant))
+end
+
 -- Process placement of a single tile at coordinates (x, y)
 -- Extracted from the double-loop in process_selected_area_with_this_mod
 --
@@ -758,9 +782,9 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
     end
   end
 
-  -- If the tile is already the tile we're trying to place, nothing to place,
-  -- but other plans for it are cancelled.
-  if tile.name == tile_name then
+  -- If the tile is already what we're trying to place, nothing to place, but
+  -- other plans for it are cancelled.
+  if is_already_paved(tile.prototype, placing_tile_prototype) then
     for _, entity in pairs(replaced) do
       entity.destroy()
     end
