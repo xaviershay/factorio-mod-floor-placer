@@ -112,6 +112,17 @@ describe("building floor ghosts from inventory", function()
     assert.are_equal(1, h.ghost_count(surface, h.area(2, 0, 5, 1)))
   end)
 
+  -- Tiles have no quality, so only normal quality items are used.
+  test("doesn't build from items of another quality", function()
+    inventory().insert({ name = "concrete", count = 1, quality = "uncommon" })
+    h.place_ghost(surface, { 2, 0 }, "concrete")
+
+    auto_build_floors(h.player())
+
+    assert.are_same({ "grass-1" }, tiles(surface, h.area(2, 0, 3, 1)))
+    assert.are_equal(1, inventory().get_item_count({ name = "concrete", quality = "uncommon" }))
+  end)
+
   test("returns the floor it replaces to the inventory", function()
     give("concrete", 1)
     h.set_tiles(surface, "stone-path", h.area(2, 0, 3, 1))

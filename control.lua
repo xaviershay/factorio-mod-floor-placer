@@ -889,12 +889,16 @@ end
 -- concrete) goes back into `inventory`.
 local function build_tile_ghost(ghost, inventory)
   for _, item in pairs(ghost.ghost_prototype.items_to_place_this or {}) do
-    if inventory.get_item_count(item.name) >= item.count then
-      inventory.remove({name = item.name, count = item.count})
-      if ghost.revive({overflow = inventory, raise_revive = true}) then
+    -- Tiles have no quality, so only normal quality items place them.
+    local stack = {name = item.name, count = item.count, quality = "normal"}
+    if inventory.get_item_count(stack) >= item.count then
+      local removed = inventory.remove(stack)
+      if removed == item.count and ghost.revive({overflow = inventory, raise_revive = true}) then
         return true
       end
-      inventory.insert({name = item.name, count = item.count})
+      if removed > 0 then
+        inventory.insert({name = item.name, count = removed, quality = "normal"})
+      end
       return false
     end
   end
