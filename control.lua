@@ -105,13 +105,47 @@ script.on_load(function()
   end
 end)
 
+-- Each floor item has its own selection tool (see data-final-fixes.lua), so
+-- the game highlights only the tiles that item can pave. "floor-selection-tool"
+-- itself is the fallback, highlighting everything.
+FLOOR_TOOL = "floor-selection-tool"
+FLOOR_TOOL_PREFIX = "floor-selection-tool-"
+
+function is_floor_tool(name)
+  return name == FLOOR_TOOL or string.sub(name, 1, #FLOOR_TOOL_PREFIX) == FLOOR_TOOL_PREFIX
+end
+
+function tool_for_item(item_name)
+  local name = item_name and (FLOOR_TOOL_PREFIX .. item_name)
+  if name and prototypes.item[name] then
+    return name
+  end
+  return FLOOR_TOOL
+end
+
+-- Whether `player` is holding one of this mod's selection tools.
+function holding_floor_tool(player)
+  local stack = player.cursor_stack
+  return stack ~= nil and stack.valid_for_read and is_floor_tool(stack.name)
+end
+
+-- Puts the tool for `player`'s selected floor in their cursor, if they are
+-- holding a different one of this mod's tools.
+function swap_floor_tool(player)
+  if not holding_floor_tool(player) then return end
+  local tool = tool_for_item(get_player_state(player).selected)
+  if player.cursor_stack.name ~= tool then
+    player.cursor_stack.set_stack({name = tool, count = 1})
+  end
+end
+
 script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
   local player = game.get_player(event.player_index)
   if not player then log_error("player nil"); return end
 
   if player.cursor_stack and player.cursor_stack.valid_for_read then
     -- Check if the cursor stack item is not the specific item you want
-    if player.cursor_stack.name ~= "floor-selection-tool" then
+    if not is_floor_tool(player.cursor_stack.name) then
       toggle_off(player)
     end
   else
@@ -122,7 +156,7 @@ script.on_event({defines.events.on_player_cursor_stack_changed}, function(event)
 end)
 
 function handle_selected_area(event, underlay)
-    if event.item == 'floor-selection-tool' then
+    if event.item and is_floor_tool(event.item) then
       local player = game.get_player(event.player_index)
       if not player then return end
       local state = get_player_state(player)
@@ -198,7 +232,7 @@ function handle_on_lua_shortcut(event)
         player.cursor_stack.clear()
       end
 
-      player.cursor_stack.set_stack({name = "floor-selection-tool", count = 1})
+      player.cursor_stack.set_stack({name = tool_for_item(data.selected), count = 1})
     else
       toggle_off(player)
     end
@@ -211,7 +245,7 @@ function toggle_off(player)
   -- Clear the selection cursor
   -- This check _should_ be redundant, stack should always be present when GUI is
   if player.cursor_stack and player.cursor_stack.valid_for_read then
-    if player.cursor_stack.name == "floor-selection-tool" then
+    if is_floor_tool(player.cursor_stack.name) then
       player.cursor_stack.clear()
     end
   end
@@ -313,6 +347,8 @@ function update_gui_selection(player, selected_item)
       end
     end
   end
+
+  swap_floor_tool(player)
 end
 
 function handle_gui_element_click(element_name, player)
@@ -849,6 +885,7 @@ if script.active_mods["factorio-test"] then
     "tests/placement",
     "tests/queue",
     "tests/gui",
+    "tests/tools",
     "tests/space_age",
     "tests/dev_test",
   }, { load_luassert = true })

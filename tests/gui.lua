@@ -15,7 +15,7 @@ end
 
 local function holding_tool()
   local stack = h.player().cursor_stack
-  return stack ~= nil and stack.valid_for_read and stack.name == "floor-selection-tool"
+  return stack ~= nil and stack.valid_for_read and is_floor_tool(stack.name)
 end
 
 describe("shortcut", function()
