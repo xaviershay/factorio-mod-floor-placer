@@ -1,11 +1,13 @@
 ---------------------------------------------------------------------------------------------------
 Version: 0.5.0
   Features:
+    - The selected tile is remembered for each surface, so e.g. Aquilo and Nauvis can each keep their own.
     - The tile picker shows tiles in a grid that scrolls, so it stays usable with mods that add many tiles, such as Dectorio. Thanks Hoochie63.
     - Shift-drag to also place an underlay (landfill, ice platform, foundation, ...) where the chosen floor can't be placed directly, e.g. concrete on Aquilo's ocean. Uses underlays you have researched or are carrying. Soils that plants grow on, such as Gleba's artificial soils, are never used as underlays.
   Changes:
     - Requires Factorio 2.1.
   Bugfixes:
+    - The tile picker now opens when the previously selected tile no longer exists (e.g. its mod was removed), selecting the first tile instead.
     - The tile picker no longer shows hidden tiles from other mods, such as T.H.U.D.'s "Landing Preview".
     - Only place ghosts that could be placed by hand, using the game's own placement rules. Fixes space platform foundation being placed on planets, and foundation on Aquilo's ocean, where robots could never build them.
     - Existing ghosts are no longer removed when the new tile can't be placed there.

@@ -230,3 +230,133 @@ describe("migrating shared state from older versions", function()
     assert.is_true(storage.players[h.player().index].active)
   end)
 end)
+
+-- Issue #4: the selected tile is remembered per surface.
+describe("selection per surface", function()
+  local surfaces
+
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    local player = h.player()
+    local home, position = player.surface, player.position
+    surfaces = {
+      a = h.create_surface("grass-1", nil, { keep = true }),
+      b = h.create_surface("grass-1", nil, { keep = true }),
+    }
+    -- The character must leave a surface before it's deleted, or it's
+    -- destroyed along with it, so this does both in one go.
+    after_test(function()
+      player.teleport(position, home)
+      for _, surface in pairs(surfaces) do
+        game.delete_surface(surface)
+      end
+    end)
+  end)
+  after_each(h.reset_mod_state)
+
+  local function go_to(surface)
+    h.player().teleport({ 0, 0 }, surface)
+  end
+
+  test("reopening the picker selects the tile last used on this surface", function()
+    go_to(surfaces.a)
+    toggle()
+    update_gui_selection(h.player(), "landfill")
+    toggle()
+    go_to(surfaces.b)
+    toggle()
+    update_gui_selection(h.player(), "concrete")
+    toggle()
+
+    go_to(surfaces.a)
+    toggle()
+
+    assert.are_equal("landfill", state().selected)
+    assert.are_equal("slot_sized_button_pressed",
+      get_tile_selector(h.player())["floor_item_picker_button_landfill"].style.name)
+  end)
+
+  test("changing surface with the picker open selects that surface's tile", function()
+    go_to(surfaces.a)
+    toggle()
+    update_gui_selection(h.player(), "landfill")
+    go_to(surfaces.b)
+    update_gui_selection(h.player(), "concrete")
+
+    go_to(surfaces.a)
+
+    after_ticks(1, function()
+      assert.are_equal("landfill", state().selected)
+      assert.are_equal("slot_sized_button_pressed",
+        get_tile_selector(h.player())["floor_item_picker_button_landfill"].style.name)
+    end)
+  end)
+
+  test("a surface with nothing remembered keeps the current selection", function()
+    go_to(surfaces.a)
+    toggle()
+    update_gui_selection(h.player(), "landfill")
+
+    go_to(surfaces.b)
+
+    after_ticks(1, function()
+      assert.are_equal("landfill", state().selected)
+    end)
+  end)
+end)
+
+describe("selection per surface, in remote view", function()
+  local surface
+
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    surface = h.create_surface("grass-1", nil, { keep = true })
+    after_test(function()
+      local player = h.player()
+      if player.controller_type == defines.controllers.remote then
+        player.exit_remote_view()
+      end
+      game.delete_surface(surface)
+    end)
+  end)
+  after_each(h.reset_mod_state)
+
+  -- Entering remote view from a script clears the cursor, which closes the
+  -- picker, so this reopens it rather than keeping it open across the switch.
+  test("opening the picker in remote view selects the viewed surface's tile", function()
+    local player = h.player()
+    player.set_controller({ type = defines.controllers.remote, surface = surface, position = { 0, 0 } })
+    toggle()
+    update_gui_selection(player, "landfill")
+    toggle()
+    player.exit_remote_view()
+    toggle()
+    update_gui_selection(player, "concrete")
+    toggle()
+
+    player.set_controller({ type = defines.controllers.remote, surface = surface, position = { 0, 0 } })
+    toggle()
+
+    assert.are_equal("landfill", state().selected)
+  end)
+end)
+
+describe("opening with a remembered tile that no longer exists", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+  end)
+  after_each(h.reset_mod_state)
+
+  test("selects the first tile instead", function()
+    state().selected = "no-such-item"
+    state().selected_by_surface = nil
+
+    toggle()
+
+    assert.is_not_nil(frame())
+    assert.are_equal(get_available_tile_items()[1], state().selected)
+  end)
+end)

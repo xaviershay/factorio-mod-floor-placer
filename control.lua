@@ -18,6 +18,8 @@ end
 -- Per-player state, keyed by player index:
 --   active: whether the picker is open and the tool in use
 --   selected: name of the selected tile item
+--   selected_by_surface: surface index -> name of the tile item last selected
+--     on that surface
 --   gui_location: where the picker window was last dragged to
 function get_player_state(player)
   storage.players = storage.players or {}
@@ -63,6 +65,33 @@ end)
 script.on_event(defines.events.on_player_removed, function(event)
   if storage.players then
     storage.players[event.player_index] = nil
+  end
+end)
+
+-- The tile item `player` last selected on the surface they're on, if any.
+function get_surface_selection(player)
+  local by_surface = get_player_state(player).selected_by_surface
+  return by_surface and by_surface[player.surface.index]
+end
+
+-- With the picker open, moving to another surface switches to the tile last
+-- used there. A surface with nothing remembered keeps the current selection.
+script.on_event(defines.events.on_player_changed_surface, function(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  if not get_player_state(player).active then return end
+  local remembered = get_surface_selection(player)
+  local _, item_to_tile = get_available_tile_items()
+  if remembered and item_to_tile[remembered] then
+    update_gui_selection(player, remembered)
+  end
+end)
+
+script.on_event(defines.events.on_surface_deleted, function(event)
+  for _, state in pairs(storage.players or {}) do
+    if state.selected_by_surface then
+      state.selected_by_surface[event.surface_index] = nil
+    end
   end
 end)
 
@@ -268,7 +297,10 @@ function get_tile_selector(player)
 end
 
 function update_gui_selection(player, selected_item)
-  get_player_state(player).selected = selected_item
+  local state = get_player_state(player)
+  state.selected = selected_item
+  state.selected_by_surface = state.selected_by_surface or {}
+  state.selected_by_surface[player.surface.index] = selected_item
 
   local selector = get_tile_selector(player)
   if selector then
@@ -328,24 +360,20 @@ function show_gui(player)
   local tile_list, items = get_available_tile_items()
 
   local state = get_player_state(player)
-  local old_selected = state.selected
-  local new_selected = nil
 
-  for _, name in ipairs(tile_list) do
-    if old_selected == nil then
-      old_selected = name
-      new_selected = name
-    else
-      if old_selected == name then
-        new_selected = old_selected
-      end
-    end
-  end
-
-  if not new_selected then
+  if #tile_list == 0 then
     log_error("No available items to place paths")
     state.selected = nil
     return false
+  end
+
+  -- The tile last used on this surface, else the current selection, else the
+  -- first tile, skipping any that are no longer available.
+  local new_selected = tile_list[1]
+  for _, candidate in ipairs({state.selected, get_surface_selection(player)}) do
+    if items[candidate] then
+      new_selected = candidate
+    end
   end
   
   state.selected = new_selected
