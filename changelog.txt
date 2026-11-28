@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.6.0
+  Changes:
+    - Shift-drag places underlay ghosts (landfill, ice platform, ...) even if you haven't researched the underlay yet or aren't carrying any.
+---------------------------------------------------------------------------------------------------
 Version: 0.5.0
 Date: 2026-11-28
   Features:

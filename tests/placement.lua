@@ -195,10 +195,7 @@ end)
 -- water) couldn't be filled. These count as water: landfill goes on them, and
 -- floors need landfill underneath.
 describe("shallow water and marsh", function()
-  before_each(function()
-    h.reset_mod_state()
-    h.set_recipes({ ["landfill"] = true })
-  end)
+  before_each(h.reset_mod_state)
 
   test.each({
     { on = "water-shallow" },

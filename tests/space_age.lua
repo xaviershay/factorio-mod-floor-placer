@@ -50,7 +50,6 @@ end)
 describe("underlay", function()
   before_each(function()
     h.reset_mod_state()
-    h.set_recipes({ ["landfill"] = true, ["ice-platform"] = true, ["foundation"] = true })
   end)
 
   -- Issue: concrete could not be placed on Aquilo's ocean, because it needs
@@ -110,20 +109,13 @@ describe("underlay", function()
     assert.are_same({}, h.ghosts(surface, h.area(0, 0, 1, 1)))
   end)
 
-  test("does not use an underlay that hasn't been researched", function()
-    h.set_recipes({ ["ice-platform"] = false })
-    local surface = h.create_surface("ammoniacal-ocean")
-
-    h.pave(surface, h.area(0, 0, 1, 1), "concrete", { underlay = true })
-
-    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 1, 1)))
-  end)
-
-  test("uses an unresearched underlay the player is carrying", function()
-    h.set_recipes({ ["ice-platform"] = false })
-    local player = h.player()
-    player.insert({ name = "ice-platform", count = 1 })
-    after_test(function() player.remove_item({ name = "ice-platform", count = 1 }) end)
+  -- Ghosts are planned work, so they are placed whether or not the underlay
+  -- can be made or is carried yet.
+  test("uses an underlay that hasn't been researched", function()
+    local force = h.player().force
+    local enabled = force.recipes["ice-platform"].enabled
+    force.recipes["ice-platform"].enabled = false
+    after_test(function() force.recipes["ice-platform"].enabled = enabled end)
     local surface = h.create_surface("ammoniacal-ocean")
 
     h.pave(surface, h.area(0, 0, 1, 1), "concrete", { underlay = true })
@@ -141,12 +133,6 @@ describe("underlay", function()
     { on = "wetland-light-green-slime" },
     { on = "wetland-pink-tentacle" },
   })("uses landfill, not artificial or overgrowth soil, on $on", function(c)
-    h.set_recipes({
-      ["artificial-yumako-soil"] = true,
-      ["artificial-jellynut-soil"] = true,
-      ["overgrowth-yumako-soil"] = true,
-      ["overgrowth-jellynut-soil"] = true,
-    })
     local surface = h.create_surface(c.on)
 
     h.pave(surface, h.area(0, 0, 1, 1), "concrete", { underlay = true })
@@ -197,7 +183,6 @@ end)
 describe("on a space platform", function()
   before_each(function()
     h.reset_mod_state()
-    h.set_recipes({ ["space-platform-foundation"] = true })
   end)
 
   test("places platform foundation on empty space", function()
@@ -249,7 +234,6 @@ end)
 describe("around thrusters and asteroid collectors", function()
   before_each(function()
     h.reset_mod_state()
-    h.set_recipes({ ["space-platform-foundation"] = true })
   end)
 
   -- Each entity sits on the bottom edge of a block of foundation (y < 40),

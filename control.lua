@@ -589,46 +589,6 @@ function process_placement_queue(event)
   end
 end
 
--- Item name -> list of names of recipes producing it. Prototypes can't change
--- while the game is running, so this is built once per load.
-local item_recipes
-
-function get_item_recipes()
-  if not item_recipes then
-    item_recipes = {}
-    for recipe_name, recipe in pairs(prototypes.recipe) do
-      for _, product in pairs(recipe.products) do
-        if product.type == "item" then
-          item_recipes[product.name] = item_recipes[product.name] or {}
-          table.insert(item_recipes[product.name], recipe_name)
-        end
-      end
-    end
-  end
-  return item_recipes
-end
-
--- Whether `item_name` can currently be obtained: `player` is carrying some
--- (their personal roboport builds from their inventory), or `force` can make
--- it, because some recipe producing it is enabled. Items no recipe produces
--- are assumed obtainable some other way. `player` may be nil.
-function is_item_available(item_name, force, player)
-  if player and player.valid and player.get_item_count(item_name) > 0 then
-    return true
-  end
-  local recipes = get_item_recipes()[item_name]
-  if not recipes then
-    return true
-  end
-  for _, recipe_name in pairs(recipes) do
-    local recipe = force.recipes[recipe_name]
-    if recipe and recipe.enabled then
-      return true
-    end
-  end
-  return false
-end
-
 -- Names of tiles some plant needs to grow on (e.g. Gleba's soils). These are
 -- for farming, so they aren't used as underlays even though they are
 -- foundation tiles.
@@ -689,7 +649,7 @@ function can_place_tile_ghost(surface, position, tile_name, force)
   }
 end
 
--- Tries each available underlay at `position` until one makes `tile_name`
+-- Tries each underlay at `position` until one makes `tile_name`
 -- placeable on top of it, leaving that underlay's ghost in place. Returns
 -- the underlay tile name, or nil (leaving nothing behind) if none works.
 --
@@ -699,7 +659,6 @@ end
 function place_underlay(surface, position, tile_name, force, player, only)
   for _, candidate in ipairs(get_underlay_candidates()) do
     if (not only or candidate.tile == only)
-        and is_item_available(candidate.item, force, player)
         and can_place_tile_ghost(surface, position, candidate.tile, force) then
       local ghost = surface.create_entity {
         name = "tile-ghost",

@@ -95,33 +95,6 @@ function helpers.pave(surface, area, tile_name, opts)
   })
 end
 
--- Recipe name -> enabled state from before the current test changed it.
-local recipe_originals = nil
-
--- Sets whether each named recipe is enabled for the test player's force,
--- restoring every recipe to its state from before the test once the test
--- ends. Safe to call several times per test (e.g. in before_each and again
--- in the test): only the first change to each recipe records its original.
-function helpers.set_recipes(recipes)
-  local force = helpers.player().force
-  if not recipe_originals then
-    recipe_originals = {}
-    after_test(function()
-      for name, enabled in pairs(recipe_originals) do
-        force.recipes[name].enabled = enabled
-      end
-      recipe_originals = nil
-    end)
-  end
-  for name, enabled in pairs(recipes) do
-    local recipe = force.recipes[name]
-    if recipe_originals[name] == nil then
-      recipe_originals[name] = recipe.enabled
-    end
-    recipe.enabled = enabled
-  end
-end
-
 -- Tile ghosts in `area`, as a list of { x, y, name } sorted by position then
 -- name, for easy comparison.
 function helpers.ghosts(surface, area)
