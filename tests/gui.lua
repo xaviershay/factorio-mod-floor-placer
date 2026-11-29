@@ -13,6 +13,11 @@ local function frame()
   return h.player().gui.screen.floor_item_picker_frame
 end
 
+local function held_tool_name()
+  local stack = h.player().cursor_stack
+  return stack.valid_for_read and stack.name or nil
+end
+
 local function holding_tool()
   local stack = h.player().cursor_stack
   return stack ~= nil and stack.valid_for_read and is_floor_tool(stack.name)
@@ -418,5 +423,113 @@ describe("opening with no placeable tiles", function()
     assert.is_false(state().active)
     assert.is_nil(frame())
     assert.is_false(holding_tool())
+  end)
+end)
+
+-- Switching to map (remote) view closes the player's opened GUI, which is
+-- also what Escape does. The game raises on_gui_closed before
+-- on_player_controller_changed, with the new controller already in place.
+-- Map view also has its own cursor, which starts empty; the character keeps
+-- what it was holding.
+describe("switching to map view", function()
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    after_test(function()
+      if h.player().controller_type == defines.controllers.remote then
+        h.player().exit_remote_view()
+      end
+    end)
+  end)
+  after_each(h.reset_mod_state)
+
+  local function close_picker()
+    handle_gui_closed({ player_index = h.player().index, element = frame() })
+  end
+
+  local function enter_map_view()
+    local player = h.player()
+    player.set_controller({ type = defines.controllers.remote, surface = player.surface, position = player.position })
+  end
+
+  test("keeps the picker open, with the tool in map view's cursor", function()
+    toggle()
+
+    enter_map_view()
+
+    after_ticks(1, function()
+      assert.are_equal(defines.controllers.remote, h.player().controller_type)
+      assert.is_true(state().active)
+      assert.is_not_nil(frame())
+      assert.is_true(holding_tool())
+      assert.are_equal(frame(), h.player().opened)
+    end)
+  end)
+
+  test("keeps the picker open, with the tool in hand, back from map view", function()
+    toggle()
+    enter_map_view()
+
+    after_ticks(1, function()
+      h.player().exit_remote_view()
+    end)
+    after_ticks(2, function()
+      assert.are_equal(defines.controllers.character, h.player().controller_type)
+      assert.is_true(state().active)
+      assert.is_not_nil(frame())
+      assert.is_true(holding_tool())
+      assert.are_equal(frame(), h.player().opened)
+    end)
+  end)
+
+  test("still closes the picker on Escape in map view", function()
+    toggle()
+    enter_map_view()
+
+    after_ticks(1, function()
+      close_picker()
+
+      assert.is_false(state().active)
+      assert.is_nil(frame())
+      assert.is_false(holding_tool())
+    end)
+  end)
+
+  test("still closes the picker on Escape", function()
+    toggle()
+
+    close_picker()
+
+    assert.is_false(state().active)
+    assert.is_nil(frame())
+    assert.is_false(holding_tool())
+  end)
+
+  -- In case the picker closes anyway and the tool stays in the cursor.
+  test("removes the tool if it's still held with the picker closed", function()
+    toggle()
+    get_player_state(h.player()).active = false
+    hide_gui(h.player())
+
+    handle_player_controller_changed({ player_index = h.player().index })
+
+    assert.is_false(holding_tool())
+  end)
+
+  test("dragging with the tool while the picker is closed removes the tool", function()
+    local surface = h.create_surface("grass-1")
+    toggle()
+    get_player_state(h.player()).active = false
+    hide_gui(h.player())
+
+    handle_selected_area({
+      item = held_tool_name(),
+      player_index = h.player().index,
+      surface = surface,
+      area = h.area(0, 0, 1, 1),
+    }, false)
+
+    assert.is_false(holding_tool())
+    assert.are_same({}, h.ghosts(surface, h.area(0, 0, 1, 1)))
   end)
 end)

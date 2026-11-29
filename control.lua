@@ -171,7 +171,11 @@ function handle_selected_area(event, underlay)
       if not player then return end
       local state = get_player_state(player)
       if not state.active then
-        log_error("Selected area but GUI was not toggled on")
+        -- The picker was closed without the tool being put away, so put it
+        -- away now rather than leave a tool in hand that does nothing.
+        if holding_floor_tool(player) then
+          player.cursor_stack.clear()
+        end
         return
       end
 
@@ -234,6 +238,7 @@ function handle_on_lua_shortcut(event)
 
     if not data.active then
       data.active = true
+      data.controller = player.controller_type
 
       if show_gui(player) == false then
         -- No tiles to place, so there's nothing to select or drag with.
@@ -266,12 +271,53 @@ function toggle_off(player)
   end
 end
 
-script.on_event(defines.events.on_gui_closed, function(event)
-    local player = game.get_player(event.player_index)
-    if event.element and event.element.name == "floor_item_picker_frame" then
+-- The picker is the player's opened GUI, so Escape (or E) closes it. Switching
+-- to or from map (remote) view closes it too, but then the player still
+-- means to use it, so it's kept open. The game raises on_gui_closed for that
+-- before on_player_controller_changed, with the new controller already in
+-- place, so a controller other than the one last seen means the view is
+-- switching.
+function handle_gui_closed(event)
+  local player = game.get_player(event.player_index)
+  if not (player and event.element and event.element.valid
+      and event.element.name == "floor_item_picker_frame") then
+    return
+  end
+  local state = get_player_state(player)
+  if state.active and state.controller and state.controller ~= player.controller_type then
+    return
+  end
+  toggle_off(player)
+end
+
+script.on_event(defines.events.on_gui_closed, handle_gui_closed)
+
+function handle_player_controller_changed(event)
+  local player = game.get_player(event.player_index)
+  if not player then return end
+  local state = get_player_state(player)
+  state.controller = player.controller_type
+  if state.active then
+    local frame = player.gui.screen.floor_item_picker_frame
+    if frame and frame.valid then
+      -- Map view has its own cursor, which starts empty (the character keeps
+      -- what it was holding), so give the tool to whichever cursor is now in
+      -- use.
+      if not holding_floor_tool(player) and player.cursor_stack and not player.cursor_stack.valid_for_read then
+        player.cursor_stack.set_stack({name = tool_for_item(state.selected), count = 1})
+      end
+      -- Opened again, so Escape still closes it.
+      player.opened = frame
+    else
       toggle_off(player)
     end
-end)
+  elseif holding_floor_tool(player) then
+    -- The tool does nothing without the picker, so don't leave it in hand.
+    player.cursor_stack.clear()
+  end
+end
+
+script.on_event(defines.events.on_player_controller_changed, handle_player_controller_changed)
 
 script.on_event(defines.events.on_gui_click, function(event)
     local name = event.element.name

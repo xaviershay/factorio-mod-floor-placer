@@ -2,6 +2,7 @@
 Version: 0.7.1
   Bugfixes:
     - Undo now works as it does for floor ghosts placed without the mod. Undoing a drag brings back the ghosts it replaced, undoing an earlier drag that was paved over no longer marks the tiles underneath for deconstruction (e.g. Aquilo's ice platform), and a large drag is undone in one step, which also stops it if it's still being placed.
+    - Switching to or from map view keeps the picker open and the tool working. Previously the picker closed but the tool stayed in hand, doing nothing.
 ---------------------------------------------------------------------------------------------------
 Version: 0.7.0
 Date: 2026-11-30
