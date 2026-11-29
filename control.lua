@@ -1,5 +1,15 @@
 local prefix = "floor_item_picker_button_"
 
+-- While a queued job is processed: the undo item its earlier ticks recorded
+-- into, so the whole drag is a single undo step. nil means the game's
+-- default, which starts a new undo item each tick.
+local current_undo_index = nil
+
+-- How many undo actions have been recorded for players, so a queued job can
+-- tell whether a tick recorded any (see tag_job_undo_item).
+local recorded_undo_actions = 0
+
+
 -- Helper function to get the max tiles per tick setting for a player
 -- This is a runtime-per-user setting, so each player can have their own value
 function get_max_tiles_per_tick(player)
@@ -579,6 +589,60 @@ function clear_placement_queue()
   deregister_tick_handler()
 end
 
+-- A queued job runs over several ticks, and the game starts a new undo item
+-- each tick, so the job's first undo item is tagged with the job's id, and
+-- later ticks add to it (see current_undo_index).
+local UNDO_TAG = "floor-placer-job"
+
+-- The index of `job`'s undo item on its player's undo stack, or nil if it
+-- hasn't recorded anything yet or the item is gone (e.g. undone already).
+function find_job_undo_item(job)
+  if not (job.player and job.id) then return nil end
+  local stack = job.player.undo_redo_stack
+  for index = 1, stack.get_undo_item_count() do
+    if stack.get_undo_tag(index, 1, UNDO_TAG) == job.id then
+      return index
+    end
+  end
+  return nil
+end
+
+-- Tags the undo item `job` recorded into this tick, unless it's tagged
+-- already. The newest undo item is the job's, as it just recorded into it.
+function tag_job_undo_item(job)
+  if not (job.player and job.player.valid) or job.id then return end
+  storage.next_job_id = (storage.next_job_id or 0) + 1
+  job.id = storage.next_job_id
+  job.player.undo_redo_stack.set_undo_tag(1, 1, UNDO_TAG, job.id)
+end
+
+-- Undoing a queued job's undo item part way undoes the ghosts placed so far,
+-- so the rest of the job is cancelled too.
+function handle_undo_applied(event)
+  local undone = {}
+  for _, action in pairs(event.actions or {}) do
+    local id = action.tags and action.tags[UNDO_TAG]
+    if id then
+      undone[id] = true
+    end
+  end
+  if not next(undone) then return end
+
+  local queue = storage.placement_queue or {}
+  for i = #queue, 1, -1 do
+    local job = queue[i]
+    if job.id and undone[job.id] and job.player and job.player.valid
+        and job.player.index == event.player_index then
+      table.remove(queue, i)
+    end
+  end
+  if #queue == 0 then
+    deregister_tick_handler()
+  end
+end
+
+script.on_event(defines.events.on_undo_applied, handle_undo_applied)
+
 function process_placement_queue(event)
   -- Check if queue is empty
   if not storage.placement_queue or #storage.placement_queue == 0 then
@@ -611,9 +675,15 @@ function process_placement_queue(event)
   -- Calculate which tiles to process this tick
   local coords = get_tiles_to_process_this_tick(job, max_tiles_per_tick)
   
-  -- Process each tile
+  -- Process each tile, recording them in the job's undo item if it has one.
+  local recorded_before = recorded_undo_actions
+  current_undo_index = find_job_undo_item(job)
   for _, coord in ipairs(coords) do
     process_tile_placement(coord.x, coord.y, job.tile_name, job.surface, job.force, job.player, job.underlay_options)
+  end
+  current_undo_index = nil
+  if recorded_undo_actions > recorded_before then
+    tag_job_undo_item(job)
   end
   
   -- Update the job's offset
@@ -703,22 +773,49 @@ function place_underlay(surface, position, tile_name, force, player, only)
   for _, candidate in ipairs(get_underlay_candidates()) do
     if (not only or candidate.tile == only)
         and can_place_tile_ghost(surface, position, candidate.tile, force) then
-      local ghost = surface.create_entity {
+      -- A trial ghost, with no player so it isn't recorded for undo; it's
+      -- only recorded once kept, below.
+      local trial = surface.create_entity {
         name = "tile-ghost",
         inner_name = candidate.tile,
         position = position,
         force = force,
-        player = player,
       }
-      if ghost then
-        if can_place_tile_ghost(surface, position, tile_name, force) then
+      if trial then
+        local fits = can_place_tile_ghost(surface, position, tile_name, force)
+        trial.destroy()
+        if fits then
+          surface.create_entity {
+            name = "tile-ghost",
+            inner_name = candidate.tile,
+            position = position,
+            force = force,
+            player = player,
+            undo_index = current_undo_index,
+          }
+          if player then recorded_undo_actions = recorded_undo_actions + 1 end
           return candidate.tile
         end
-        ghost.destroy()
       end
     end
   end
   return nil
+end
+
+-- Removes the tile ghost `ghost` for `player`, recording the removal in the
+-- same undo item as the drag's new ghosts, as the game does when a player
+-- places a floor ghost over another. Undoing the drag then brings the old
+-- ghost back, and undoing the drag that placed the old ghost still finds it
+-- to remove. (Without the record, that undo found no ghost and reverted the
+-- real tile underneath instead, e.g. marking Aquilo's ice platform for
+-- deconstruction.)
+function remove_tile_ghost(ghost, player)
+  if player and player.valid then
+    ghost.destroy({player = player, undo_index = current_undo_index})
+    recorded_undo_actions = recorded_undo_actions + 1
+  else
+    ghost.destroy()
+  end
 end
 
 -- Whether `existing` (a tile prototype) already counts as `placing` (the tile
@@ -788,7 +885,7 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
   -- other plans for it are cancelled.
   if is_already_paved(tile.prototype, placing_tile_prototype) then
     for _, entity in pairs(replaced) do
-      entity.destroy()
+      remove_tile_ghost(entity, player)
     end
     return
   end
@@ -815,15 +912,17 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
     -- Only now that the new ghost is going in: existing ghosts are kept if
     -- the new tile can't be placed.
     for _, entity in pairs(replaced) do
-      entity.destroy()
+      remove_tile_ghost(entity, player)
     end
     surface.create_entity {
       name = "tile-ghost",
       inner_name = tile_name,
       position = {x, y},
       force = force,
-      player = player
+      player = player,
+      undo_index = current_undo_index,
     }
+    if player then recorded_undo_actions = recorded_undo_actions + 1 end
   end
 end
 
@@ -998,5 +1097,6 @@ if script.active_mods["factorio-test"] then
     "tests/auto_build",
     "tests/space_age",
     "tests/dev_test",
+    "tests/undo",
   }, { load_luassert = true })
 end
