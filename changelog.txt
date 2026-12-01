@@ -1,4 +1,8 @@
 ---------------------------------------------------------------------------------------------------
+Version: 0.8.0
+  Changes:
+    - The picker only shows floors you have researched, and Shift-drag only uses researched underlays. Turn on the new "Show unresearched tiles" player setting to see and use them all, as before.
+---------------------------------------------------------------------------------------------------
 Version: 0.7.1
 Date: 2026-11-30
   Bugfixes:

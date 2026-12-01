@@ -36,6 +36,7 @@ end
 describe("undo", function()
   before_each(function()
     h.reset_mod_state()
+    h.research_underlays()
     clear_undo()
     after_test(clear_undo)
   end)

@@ -19,6 +19,8 @@ describe("floor tools", function()
   before_each(function()
     h.reset_mod_state()
     h.player().clear_cursor()
+    -- So the picker has every tile, whatever the test game has researched.
+    h.set_player_setting("floor-placer-show-unresearched", true)
   end)
   after_each(h.reset_mod_state)
 
@@ -35,6 +37,7 @@ describe("floor tools", function()
 
   test("opening the picker gives the selected floor's tool", function()
     state().selected = "concrete"
+    state().selected_by_surface = nil
 
     toggle()
 
@@ -118,6 +121,9 @@ describe("floor tool highlights", function()
 
   before_each(function()
     h.reset_mod_state()
+    -- The filters are fixed when the game loads, so they can't know what a
+    -- force has researched: shift-drag highlights tiles needing any underlay.
+    h.research_underlays()
     surface = h.create_surface("grass-1")
   end)
 

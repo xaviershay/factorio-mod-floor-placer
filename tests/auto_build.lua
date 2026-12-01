@@ -30,12 +30,7 @@ local function count(name)
 end
 
 local function set_enabled(enabled)
-  local player = h.player()
-  local original = player.mod_settings[SETTING].value
-  player.mod_settings[SETTING] = { value = enabled }
-  after_test(function()
-    player.mod_settings[SETTING] = { value = original }
-  end)
+  h.set_player_setting(SETTING, enabled)
 end
 
 local function tiles(surface, area)
@@ -63,6 +58,7 @@ describe("building floor ghosts from inventory", function()
     end)
     empty_inventory()
     set_enabled(true)
+    h.research_underlays()
   end)
 
   test("is off by default", function()

@@ -6,7 +6,9 @@ Place floor and landfill ghosts by dragging a selection.
 
 Ghosts are only placed where you could place the tile by hand.
 
-Hold Shift while dragging to also place an underlay where the chosen floor can't go directly: landfill on water, ice platform on Aquilo's ocean, foundation on lava, and so on. The most specific underlay is used, even if you haven't researched it yet.
+Hold Shift while dragging to also place an underlay where the chosen floor can't go directly: landfill on water, ice platform on Aquilo's ocean, foundation on lava, and so on. The most specific underlay you have researched is used.
+
+The picker only shows floors you have researched. Turn on the "Show unresearched tiles" mod setting to show them all, and to use any underlay.
 
 Turn on the "Build floor ghosts from inventory" mod setting to build tile ghosts from your inventory as you walk near them, before you have construction robots. It's off by default.
 

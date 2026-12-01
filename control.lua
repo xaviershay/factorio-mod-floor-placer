@@ -69,6 +69,8 @@ end)
 script.on_configuration_changed(function()
   storage.placement_queue = storage.placement_queue or {}
   storage.tick_handler_registered = storage.tick_handler_registered or false
+  -- No longer used: a drag looks up its tile itself.
+  storage.tile_items = nil
   migrate_player_state()
 end)
 
@@ -91,7 +93,7 @@ script.on_event(defines.events.on_player_changed_surface, function(event)
   if not player then return end
   if not get_player_state(player).active then return end
   local remembered = get_surface_selection(player)
-  local _, item_to_tile = get_available_tile_items()
+  local _, item_to_tile = get_available_tile_items(player)
   if remembered and item_to_tile[remembered] then
     update_gui_selection(player, remembered)
   end
@@ -356,8 +358,58 @@ function hide_gui(player)
   end
 end
 
-function get_available_tile_items()
+-- Item name -> list of names of the recipes producing it. Hidden recipes
+-- (e.g. recycling, where refined concrete recycles into concrete) don't
+-- count. Prototypes can't change while the game is running, so this is
+-- built once per load.
+local item_recipes
+
+function get_item_recipes()
+  if not item_recipes then
+    item_recipes = {}
+    for recipe_name, recipe in pairs(prototypes.recipe) do
+      if not recipe.hidden then
+        for _, product in pairs(recipe.products) do
+          if product.type == "item" then
+            item_recipes[product.name] = item_recipes[product.name] or {}
+            table.insert(item_recipes[product.name], recipe_name)
+          end
+        end
+      end
+    end
+  end
+  return item_recipes
+end
+
+-- Whether `force` has researched `item_name`: some recipe producing it is
+-- enabled. Items no recipe produces are assumed obtainable some other way.
+function is_item_researched(item_name, force)
+  local recipes = get_item_recipes()[item_name]
+  if not recipes then
+    return true
+  end
+  for _, recipe_name in pairs(recipes) do
+    local recipe = force.recipes[recipe_name]
+    if recipe and recipe.enabled then
+      return true
+    end
+  end
+  return false
+end
+
+-- Whether `player` has the "Show unresearched tiles" setting on, so the
+-- picker and underlays aren't limited to what their force has researched.
+function show_unresearched(player)
+  return player ~= nil and player.valid
+    and settings.get_player_settings(player)["floor-placer-show-unresearched"].value
+end
+
+-- Tile items that can be placed, as a list of item names and a map of item
+-- name -> tile name. With `player`, only those their force has researched,
+-- unless they've chosen to see everything (see show_unresearched).
+function get_available_tile_items(player)
   local available_tiles = prototypes.get_tile_filtered{{filter="blueprintable"}}
+  local force = player and not show_unresearched(player) and player.force or nil
 
   local tile_list = {}
   local item_to_tile = {}
@@ -367,7 +419,8 @@ function get_available_tile_items()
     if tile.items_to_place_this and not tile.hidden then
       for _, placing_item in pairs(tile.items_to_place_this) do
         local name = placing_item.name
-        if not item_to_tile[name] and not prototypes.item[name].hidden then
+        if not item_to_tile[name] and not prototypes.item[name].hidden
+            and (not force or is_item_researched(name, force)) then
           table.insert(tile_list, name)
           item_to_tile[name] = tile.name
         end
@@ -418,7 +471,7 @@ function handle_gui_element_click(element_name, player)
 end
 
 function cycle_tile(player, direction)
-  local tile_list = get_available_tile_items()
+  local tile_list = get_available_tile_items(player)
 
   if #tile_list == 0 then
     return
@@ -453,8 +506,43 @@ end
 -- Space Age has 13 placeable tile items, so they fit in a single row.
 TILE_SELECTOR_COLUMNS = 13
 
+-- The tile to select from `tile_list` (with `items` its item -> tile map):
+-- the tile last used on this surface, else the current selection, else the
+-- first tile, skipping any that are no longer available.
+function choose_selection(player, tile_list, items)
+  local state = get_player_state(player)
+  local new_selected = tile_list[1]
+  if items[state.selected] then
+    new_selected = state.selected
+  end
+  local remembered = get_surface_selection(player)
+  if items[remembered] then
+    new_selected = remembered
+  end
+  return new_selected
+end
+
+-- Adds a button for each item in `tile_list` to the picker's `tile_selector`.
+function add_tile_buttons(tile_selector, tile_list, selected)
+  for _, item_name in ipairs(tile_list) do
+    local style = "slot_sized_button"
+    if item_name == selected then
+        style = "slot_sized_button_pressed"
+    end
+
+    local button = tile_selector.add {
+      type = "choose-elem-button",
+      name = prefix .. item_name,
+      elem_type = "item",
+      item = item_name,
+      style = style
+    }
+    button.locked = true
+  end
+end
+
 function show_gui(player)
-  local tile_list, items = get_available_tile_items()
+  local tile_list, items = get_available_tile_items(player)
 
   local state = get_player_state(player)
 
@@ -464,20 +552,8 @@ function show_gui(player)
     return false
   end
 
-  -- The tile last used on this surface, else the current selection, else the
-  -- first tile, skipping any that are no longer available.
-  local new_selected = tile_list[1]
-  if items[state.selected] then
-    new_selected = state.selected
-  end
-  local remembered = get_surface_selection(player)
-  if items[remembered] then
-    new_selected = remembered
-  end
-  
+  local new_selected = choose_selection(player, tile_list, items)
   state.selected = new_selected
-  -- Store the list for easy reference when processing button clicks
-  storage.tile_items = items
 
   local frame = player.gui.screen.add {
       type = "frame",
@@ -562,24 +638,52 @@ function show_gui(player)
       column_count = TILE_SELECTOR_COLUMNS,
   }
 
-  for item_name, _ in pairs(items) do
-    local style = "slot_sized_button"
-    if item_name == new_selected then
-        style = "slot_sized_button_pressed"
-    end
-
-    local button = tile_selector.add {
-      type = "choose-elem-button",
-      name = "floor_item_picker_button_" .. item_name,
-      elem_type = "item",
-      item = item_name,
-      style = style
-    }
-    button.locked = true
-  end
+  add_tile_buttons(tile_selector, tile_list, new_selected)
 
   player.opened = frame
 end
+
+-- Updates `player`'s open picker to the tiles now available to them, e.g.
+-- after research, switching the selection (and tool) if theirs is gone.
+function refresh_gui(player)
+  if not get_player_state(player).active then return end
+  local selector = get_tile_selector(player)
+  if not selector then return end
+  local tile_list, items = get_available_tile_items(player)
+  if #tile_list == 0 then
+    toggle_off(player)
+    return
+  end
+  selector.clear()
+  local selected = choose_selection(player, tile_list, items)
+  add_tile_buttons(selector, tile_list, selected)
+  update_gui_selection(player, selected)
+end
+
+local function refresh_force_guis(force)
+  for _, player in pairs(force.players) do
+    refresh_gui(player)
+  end
+end
+
+script.on_event(defines.events.on_research_finished, function(event)
+  refresh_force_guis(event.research.force)
+end)
+
+script.on_event(defines.events.on_research_reversed, function(event)
+  refresh_force_guis(event.research.force)
+end)
+
+script.on_event(defines.events.on_player_changed_force, function(event)
+  local player = game.get_player(event.player_index)
+  if player then refresh_gui(player) end
+end)
+
+script.on_event(defines.events.on_runtime_mod_setting_changed, function(event)
+  if event.setting ~= "floor-placer-show-unresearched" or not event.player_index then return end
+  local player = game.get_player(event.player_index)
+  if player then refresh_gui(player) end
+end)
 
 -- Calculate the total number of tiles in an area
 function calculate_total_tiles(area)
@@ -808,16 +912,18 @@ function can_place_tile_ghost(surface, position, tile_name, force)
   }
 end
 
--- Tries each underlay at `position` until one makes `tile_name`
--- placeable on top of it, leaving that underlay's ghost in place. Returns
+-- Tries each underlay `force` has researched (or every underlay, with
+-- `unresearched`) at `position` until one makes `tile_name` placeable on top
+-- of it, leaving that underlay's ghost in place. Returns
 -- the underlay tile name, or nil (leaving nothing behind) if none works.
 --
 -- The engine's check counts ghosts already at the position, so placing the
 -- underlay ghost first and then asking whether the floor fits on it gives
 -- the authoritative answer, rather than reimplementing the rules.
-function place_underlay(surface, position, tile_name, force, player, only)
+function place_underlay(surface, position, tile_name, force, player, only, unresearched)
   for _, candidate in ipairs(get_underlay_candidates()) do
     if (not only or candidate.tile == only)
+        and (unresearched or is_item_researched(candidate.item, force))
         and can_place_tile_ghost(surface, position, candidate.tile, force) then
       -- A trial ghost, with no player so it isn't recorded for undo; it's
       -- only recorded once kept, below.
@@ -891,8 +997,9 @@ end
 -- Process placement of a single tile at coordinates (x, y)
 -- Extracted from the double-loop in process_selected_area_with_this_mod
 --
--- underlay_options, if given, is {cache = {}}: also place an underlay where
--- the tile can't go directly. The cache maps existing tile name -> chosen
+-- underlay_options, if given, is {cache = {}, unresearched}: also place an
+-- underlay where the tile can't go directly (one the force has researched,
+-- unless `unresearched`). The cache maps existing tile name -> chosen
 -- underlay tile name (or false for none), since the answer depends only on
 -- the tile name and the search is relatively expensive.
 function process_tile_placement(x, y, tile_name, surface, force, player, underlay_options)
@@ -946,7 +1053,8 @@ function process_tile_placement(x, y, tile_name, surface, force, player, underla
     local cache = underlay_options.cache
     local cached = cache[tile.name]
     if cached ~= false then
-      local underlay = place_underlay(surface, {x, y}, tile_name, force, player, cached)
+      local underlay = place_underlay(surface, {x, y}, tile_name, force, player, cached,
+        underlay_options.unresearched)
       if cached == nil then
         cache[tile.name] = underlay or false
       end
@@ -978,7 +1086,8 @@ function process_selected_area_with_this_mod(event, selected, underlay)
 
   local area = event.area
 
-  local tile_name = storage.tile_items[selected]
+  local _, item_to_tile = get_available_tile_items()
+  local tile_name = item_to_tile[selected]
   if not tile_name then
     log_error("No tile available for item " .. tostring(selected))
     return
@@ -1005,7 +1114,9 @@ function pave_area(args)
   local area = args.area
   local total_tiles = calculate_total_tiles(area)
   local max_tiles_per_tick = get_max_tiles_per_tick(args.player)
-  local underlay_options = args.underlay and {cache = {}} or nil
+  -- unresearched: also use underlays the force hasn't researched.
+  local underlay_options = args.underlay
+    and {cache = {}, unresearched = show_unresearched(args.player)} or nil
 
   if total_tiles <= max_tiles_per_tick then
     -- Fast path: Process immediately for small areas

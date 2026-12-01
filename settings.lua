@@ -14,5 +14,12 @@ data:extend({
     setting_type = "runtime-per-user",
     default_value = false,
     order = "b"
+  },
+  {
+    type = "bool-setting",
+    name = "floor-placer-show-unresearched",
+    setting_type = "runtime-per-user",
+    default_value = false,
+    order = "c"
   }
 })

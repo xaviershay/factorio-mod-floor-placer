@@ -18,6 +18,13 @@ local function held_tool_name()
   return stack.valid_for_read and stack.name or nil
 end
 
+-- The picker is limited to researched tiles (see "research" below). Tests of
+-- how it works show every tile, so they don't depend on what the test game
+-- has researched.
+local function show_all_tiles()
+  h.set_player_setting("floor-placer-show-unresearched", true)
+end
+
 local function holding_tool()
   local stack = h.player().cursor_stack
   return stack ~= nil and stack.valid_for_read and is_floor_tool(stack.name)
@@ -26,6 +33,7 @@ end
 describe("shortcut", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(h.reset_mod_state)
@@ -62,7 +70,7 @@ describe("shortcut", function()
   test("picker shows a button for every tile item", function()
     toggle()
 
-    local tile_list = get_available_tile_items()
+    local tile_list = get_available_tile_items(h.player())
     assert.are_equal(#tile_list, #get_tile_selector(h.player()).children)
   end)
 
@@ -106,13 +114,14 @@ end)
 describe("cycling tiles", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(h.reset_mod_state)
 
   test("next and previous move through the list and wrap", function()
     toggle()
-    local tile_list = get_available_tile_items()
+    local tile_list = get_available_tile_items(h.player())
     update_gui_selection(h.player(), tile_list[1])
 
     cycle_tile(h.player(), 1)
@@ -128,7 +137,7 @@ describe("cycling tiles", function()
 
   test("cycling updates which button is highlighted", function()
     toggle()
-    local tile_list = get_available_tile_items()
+    local tile_list = get_available_tile_items(h.player())
     update_gui_selection(h.player(), tile_list[1])
 
     cycle_tile(h.player(), 1)
@@ -148,6 +157,7 @@ describe("per-player state", function()
 
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(function()
@@ -199,6 +209,7 @@ describe("migrating shared state from older versions", function()
 
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
     saved = storage.players
   end)
@@ -242,6 +253,7 @@ describe("selection per surface", function()
 
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
     local player = h.player()
     local home, position = player.surface, player.position
@@ -316,6 +328,7 @@ describe("selection per surface, in remote view", function()
 
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
     surface = h.create_surface("grass-1", nil, { keep = true })
     after_test(function()
@@ -351,6 +364,7 @@ end)
 describe("opening with no current selection", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(h.reset_mod_state)
@@ -368,6 +382,7 @@ end)
 describe("opening with a remembered tile that no longer exists", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(h.reset_mod_state)
@@ -379,13 +394,14 @@ describe("opening with a remembered tile that no longer exists", function()
     toggle()
 
     assert.is_not_nil(frame())
-    assert.are_equal(get_available_tile_items()[1], state().selected)
+    assert.are_equal(get_available_tile_items(h.player())[1], state().selected)
   end)
 end)
 
 describe("dragging with no tile selected", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
   end)
   after_each(h.reset_mod_state)
@@ -409,6 +425,7 @@ end)
 describe("opening with no placeable tiles", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
     -- e.g. every tile item hidden by other mods.
     local original = get_available_tile_items
@@ -434,6 +451,7 @@ end)
 describe("switching to map view", function()
   before_each(function()
     h.reset_mod_state()
+    show_all_tiles()
     h.player().clear_cursor()
     after_test(function()
       if h.player().controller_type == defines.controllers.remote then
@@ -531,5 +549,89 @@ describe("switching to map view", function()
 
     assert.is_false(holding_tool())
     assert.are_same({}, h.ghosts(surface, h.area(0, 0, 1, 1)))
+  end)
+end)
+
+describe("research", function()
+  local SETTING = "floor-placer-show-unresearched"
+
+  local function has_button(item)
+    return get_tile_selector(h.player())["floor_item_picker_button_" .. item] ~= nil
+  end
+
+  -- Sets whether the test player's force has researched `name`, restoring it
+  -- after the test. Raises on_research_finished or on_research_reversed.
+  local function set_researched(name, researched)
+    local technology = h.player().force.technologies[name]
+    local original = technology.researched
+    technology.researched = researched
+    after_test(function() technology.researched = original end)
+  end
+
+  before_each(function()
+    h.reset_mod_state()
+    h.player().clear_cursor()
+    h.set_player_setting(SETTING, false)
+  end)
+  after_each(h.reset_mod_state)
+
+  test("is off by default", function()
+    assert.is_false(prototypes.mod_setting[SETTING].default_value)
+  end)
+
+  test("the picker only shows researched tiles", function()
+    h.set_recipes({ ["stone-brick"] = true, ["concrete"] = false })
+
+    toggle()
+
+    assert.is_true(has_button("stone-brick"))
+    assert.is_false(has_button("concrete"))
+  end)
+
+  test("a recycling recipe doesn't count as research", function()
+    -- Refined concrete recycles into concrete.
+    h.set_recipes({ ["concrete"] = false, ["refined-concrete-recycling"] = true })
+
+    assert.is_false(is_item_researched("concrete", h.player().force))
+  end)
+
+  test("the picker shows every tile with \"Show unresearched tiles\" on", function()
+    h.set_recipes({ ["concrete"] = false })
+    h.set_player_setting(SETTING, true)
+
+    toggle()
+
+    assert.is_true(has_button("concrete"))
+  end)
+
+  test("turning \"Show unresearched tiles\" on updates the open picker", function()
+    h.set_recipes({ ["concrete"] = false })
+    toggle()
+
+    h.set_player_setting(SETTING, true)
+
+    assert.is_true(has_button("concrete"))
+  end)
+
+  test("finishing research adds its tiles to the open picker", function()
+    set_researched("concrete", false)
+    toggle()
+    assert.is_false(has_button("concrete"))
+
+    h.player().force.technologies["concrete"].researched = true
+
+    assert.is_true(has_button("concrete"))
+  end)
+
+  test("losing research switches away from a tile that's no longer available", function()
+    set_researched("concrete", true)
+    toggle()
+    update_gui_selection(h.player(), "concrete")
+
+    h.player().force.technologies["concrete"].researched = false
+
+    assert.is_false(has_button("concrete"))
+    assert.are_not_equal("concrete", state().selected)
+    assert.are_equal(tool_for_item(state().selected), held_tool_name())
   end)
 end)
